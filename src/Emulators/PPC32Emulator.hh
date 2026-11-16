@@ -165,7 +165,11 @@ public:
       uint32_t start_address = 0);
 
   static bool test_assembler(
-      size_t num_threads = 0, uint32_t start_opcode = 0, bool stop_on_failure = false, bool verbose = false);
+      size_t num_threads = 0,
+      uint32_t start_opcode = 0,
+      uint64_t end_opcode = 0x100000000ULL,
+      bool stop_on_failure = false,
+      bool verbose = false);
 
   virtual void import_state(FILE* stream);
   virtual void export_state(FILE* stream) const;
@@ -608,7 +612,7 @@ private:
       std::unique_ptr<Expression::Node> value_expr;
       std::string raw_data;
 
-      Argument(const std::string& text, bool raw = false);
+      Argument(std::string_view text, bool raw = false);
 
       static const char* name_for_type(Type type);
     };
@@ -807,10 +811,8 @@ private:
     uint32_t asm_icbi(const StreamItem& si);
     uint32_t asm_stfiwx(const StreamItem& si);
     uint32_t asm_dcbz(const StreamItem& si);
-    uint32_t asm_load_store_imm(const StreamItem& si, uint32_t base_opcode,
-        bool is_store, bool is_float);
-    uint32_t asm_load_store_indexed(const StreamItem& si, uint32_t subopcode,
-        bool is_store, bool is_update, bool is_float);
+    uint32_t asm_load_store_imm(const StreamItem& si, uint32_t base_opcode, bool is_store, bool is_float);
+    uint32_t asm_load_store_x(const StreamItem& si, uint32_t subopcode, bool is_store, bool is_update, bool is_float);
     uint32_t asm_lwz(const StreamItem& si);
     uint32_t asm_lwzu(const StreamItem& si);
     uint32_t asm_lbz(const StreamItem& si);

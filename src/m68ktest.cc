@@ -212,6 +212,7 @@ int main(int argc, char** argv) {
     return !ResourceDASM::PPC32Emulator::test_assembler(
         args.get<size_t>("threads", 0),
         args.get<uint32_t>("start-opcode", 0, phosg::Arguments::IntFormat::HEX),
+        args.get<uint64_t>("end-opcode", 0x100000000, phosg::Arguments::IntFormat::HEX),
         args.get<bool>("stop-on-failure"),
         args.get<bool>("verbose"));
 

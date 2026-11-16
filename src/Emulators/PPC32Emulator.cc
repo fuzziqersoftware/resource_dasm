@@ -539,7 +539,7 @@ static bool is_const_expression(const Expression::Node& node) {
   });
 }
 
-PPC32Emulator::Assembler::Argument::Argument(const std::string& text, bool raw)
+PPC32Emulator::Assembler::Argument::Argument(std::string_view text, bool raw)
     : type(Type::INT_REGISTER), reg_num(0), reg_num2(0) {
   if (text.empty()) {
     throw std::runtime_error("argument text is blank");
@@ -553,7 +553,7 @@ PPC32Emulator::Assembler::Argument::Argument(const std::string& text, bool raw)
   // Int registers (r0-r31 or sp)
   if (text[0] == 'r') {
     try {
-      this->reg_num = stoul(text.substr(1));
+      this->reg_num = phosg::int_for_string_view<uint16_t>(text.substr(1));
       this->type = Type::INT_REGISTER;
       return;
     } catch (const std::invalid_argument&) {
@@ -568,7 +568,7 @@ PPC32Emulator::Assembler::Argument::Argument(const std::string& text, bool raw)
   // Float registers (f0-f31)
   if (text[0] == 'f') {
     try {
-      this->reg_num = stoul(text.substr(1));
+      this->reg_num = phosg::int_for_string_view<uint16_t>(text.substr(1));
       this->type = Type::FLOAT_REGISTER;
       return;
     } catch (const std::invalid_argument&) {
@@ -578,7 +578,7 @@ PPC32Emulator::Assembler::Argument::Argument(const std::string& text, bool raw)
   // Condition register fields/bits (crf0-7, crb0-31)
   if (text.starts_with("crf")) {
     try {
-      this->reg_num = stoul(text.substr(3));
+      this->reg_num = phosg::int_for_string_view<uint16_t>(text.substr(3));
       this->type = Type::CONDITION_FIELD;
       return;
     } catch (const std::invalid_argument&) {
@@ -586,7 +586,7 @@ PPC32Emulator::Assembler::Argument::Argument(const std::string& text, bool raw)
   }
   if (text.starts_with("crb")) {
     try {
-      this->reg_num = stoul(text.substr(3));
+      this->reg_num = phosg::int_for_string_view<uint16_t>(text.substr(3));
       this->type = Type::CONDITION_BIT;
       return;
     } catch (const std::invalid_argument&) {
@@ -594,7 +594,7 @@ PPC32Emulator::Assembler::Argument::Argument(const std::string& text, bool raw)
   }
   if (text.starts_with("cr")) {
     try {
-      this->reg_num = stoul(text.substr(2));
+      this->reg_num = phosg::int_for_string_view<uint16_t>(text.substr(2));
       this->type = Type::CONDITION_FIELD;
       return;
     } catch (const std::invalid_argument&) {
@@ -604,7 +604,7 @@ PPC32Emulator::Assembler::Argument::Argument(const std::string& text, bool raw)
   // Time base registers (tbr0-1023)
   if (text.starts_with("tbr")) {
     try {
-      this->reg_num = stoul(text.substr(3));
+      this->reg_num = phosg::int_for_string_view<uint16_t>(text.substr(3));
       this->type = Type::TIME_REGISTER;
       return;
     } catch (const std::invalid_argument&) {
@@ -614,7 +614,7 @@ PPC32Emulator::Assembler::Argument::Argument(const std::string& text, bool raw)
   // Special-purpose registers (spr0-1023 or mnemonic)
   if (text.starts_with("spr")) {
     try {
-      this->reg_num = stoul(text.substr(3));
+      this->reg_num = phosg::int_for_string_view<uint16_t>(text.substr(3));
       this->type = Type::SPECIAL_REGISTER;
       return;
     } catch (const std::invalid_argument&) {
@@ -747,8 +747,8 @@ PPC32Emulator::Assembler::Argument::Argument(const std::string& text, bool raw)
     this->value_expr = Expression::Node::parse(text);
     this->type = Type::IMMEDIATE;
     return;
-  } catch (const std::invalid_argument&) {
-    throw std::runtime_error(std::format("Unparseable argument (text: {})", text));
+  } catch (const std::invalid_argument& e) {
+    throw std::runtime_error(std::format("Unparseable argument (text: {}; what: {})", text, e.what()));
   }
 }
 
@@ -2935,7 +2935,7 @@ std::string PPC32Emulator::dasm_7C_014_lwarx(DisassemblyState&, uint32_t op) {
 }
 
 uint32_t PPC32Emulator::Assembler::asm_lwarx(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x014, false, false, false);
+  return this->asm_load_store_x(si, 0x014, false, false, false);
 }
 
 void PPC32Emulator::exec_7C_017_lwzx(uint32_t op) {
@@ -2951,7 +2951,7 @@ std::string PPC32Emulator::dasm_7C_017_lwzx(DisassemblyState&, uint32_t op) {
 }
 
 uint32_t PPC32Emulator::Assembler::asm_lwzx(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x017, false, false, false);
+  return this->asm_load_store_x(si, 0x017, false, false, false);
 }
 
 void PPC32Emulator::exec_7C_018_slw(uint32_t op) {
@@ -3108,7 +3108,7 @@ std::string PPC32Emulator::dasm_7C_037_lwzux(DisassemblyState&, uint32_t op) {
 }
 
 uint32_t PPC32Emulator::Assembler::asm_lwzux(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x037, false, true, false);
+  return this->asm_load_store_x(si, 0x037, false, true, false);
 }
 
 void PPC32Emulator::exec_7C_03C_andc(uint32_t op) {
@@ -3187,7 +3187,7 @@ std::string PPC32Emulator::dasm_7C_057_lbzx(DisassemblyState&, uint32_t op) {
 }
 
 uint32_t PPC32Emulator::Assembler::asm_lbzx(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x057, false, false, false);
+  return this->asm_load_store_x(si, 0x057, false, false, false);
 }
 
 void PPC32Emulator::exec_7C_068_268_neg(uint32_t op) {
@@ -3225,7 +3225,7 @@ std::string PPC32Emulator::dasm_7C_077_lbzux(DisassemblyState&, uint32_t op) {
 }
 
 uint32_t PPC32Emulator::Assembler::asm_lbzux(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x077, false, true, false);
+  return this->asm_load_store_x(si, 0x077, false, true, false);
 }
 
 void PPC32Emulator::exec_7C_07C_nor(uint32_t op) {
@@ -3355,7 +3355,7 @@ std::string PPC32Emulator::dasm_7C_096_stwcx_rec(DisassemblyState&, uint32_t op)
 }
 
 uint32_t PPC32Emulator::Assembler::asm_stwcx_rec(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x096, true, false, false);
+  return this->asm_load_store_x(si, 0x096, true, false, false);
 }
 
 void PPC32Emulator::exec_7C_097_stwx(uint32_t op) {
@@ -3371,7 +3371,7 @@ std::string PPC32Emulator::dasm_7C_097_stwx(DisassemblyState&, uint32_t op) {
 }
 
 uint32_t PPC32Emulator::Assembler::asm_stwx(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x097, true, false, false);
+  return this->asm_load_store_x(si, 0x097, true, false, false);
 }
 
 void PPC32Emulator::exec_7C_0B7_stwux(uint32_t op) {
@@ -3388,7 +3388,7 @@ std::string PPC32Emulator::dasm_7C_0B7_stwux(DisassemblyState&, uint32_t op) {
 }
 
 uint32_t PPC32Emulator::Assembler::asm_stwux(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x0B7, true, true, false);
+  return this->asm_load_store_x(si, 0x0B7, true, true, false);
 }
 
 void PPC32Emulator::exec_7C_0C8_2C8_subfze(uint32_t op) {
@@ -3465,7 +3465,7 @@ std::string PPC32Emulator::dasm_7C_0D7_stbx(DisassemblyState&, uint32_t op) {
 }
 
 uint32_t PPC32Emulator::Assembler::asm_stbx(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x0D7, true, false, false);
+  return this->asm_load_store_x(si, 0x0D7, true, false, false);
 }
 
 void PPC32Emulator::exec_7C_0E8_2E8_subfme(uint32_t op) {
@@ -3571,7 +3571,7 @@ std::string PPC32Emulator::dasm_7C_0F7_stbux(DisassemblyState&, uint32_t op) {
 }
 
 uint32_t PPC32Emulator::Assembler::asm_stbux(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x0F7, true, true, false);
+  return this->asm_load_store_x(si, 0x0F7, true, true, false);
 }
 
 void PPC32Emulator::exec_7C_10A_30A_add(uint32_t op) {
@@ -3622,7 +3622,7 @@ std::string PPC32Emulator::dasm_7C_117_lhzx(DisassemblyState&, uint32_t op) {
 }
 
 uint32_t PPC32Emulator::Assembler::asm_lhzx(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x117, false, false, false);
+  return this->asm_load_store_x(si, 0x117, false, false, false);
 }
 
 void PPC32Emulator::exec_7C_11C_eqv(uint32_t op) {
@@ -3685,7 +3685,7 @@ std::string PPC32Emulator::dasm_7C_137_lhzux(DisassemblyState&, uint32_t op) {
 }
 
 uint32_t PPC32Emulator::Assembler::asm_lhzux(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x137, false, true, false);
+  return this->asm_load_store_x(si, 0x137, false, true, false);
 }
 
 void PPC32Emulator::exec_7C_13C_xor(uint32_t op) {
@@ -3758,7 +3758,7 @@ std::string PPC32Emulator::dasm_7C_157_lhax(DisassemblyState&, uint32_t op) {
 }
 
 uint32_t PPC32Emulator::Assembler::asm_lhax(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x157, false, false, false);
+  return this->asm_load_store_x(si, 0x157, false, false, false);
 }
 
 void PPC32Emulator::exec_7C_172_tlbia(uint32_t op) {
@@ -3829,7 +3829,7 @@ std::string PPC32Emulator::dasm_7C_177_lhaux(DisassemblyState&, uint32_t op) {
 }
 
 uint32_t PPC32Emulator::Assembler::asm_lhaux(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x177, false, true, false);
+  return this->asm_load_store_x(si, 0x177, false, true, false);
 }
 
 void PPC32Emulator::exec_7C_197_sthx(uint32_t op) {
@@ -3844,7 +3844,7 @@ std::string PPC32Emulator::dasm_7C_197_sthx(DisassemblyState&, uint32_t op) {
 }
 
 uint32_t PPC32Emulator::Assembler::asm_sthx(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x197, true, false, false);
+  return this->asm_load_store_x(si, 0x197, true, false, false);
 }
 
 void PPC32Emulator::exec_7C_19C_orc(uint32_t op) {
@@ -3889,7 +3889,7 @@ std::string PPC32Emulator::dasm_7C_1B7_sthux(DisassemblyState&, uint32_t op) {
 }
 
 uint32_t PPC32Emulator::Assembler::asm_sthux(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x1B7, true, true, false);
+  return this->asm_load_store_x(si, 0x1B7, true, true, false);
 }
 
 void PPC32Emulator::exec_7C_1BC_or(uint32_t op) {
@@ -4063,7 +4063,7 @@ std::string PPC32Emulator::dasm_7C_215_lswx(DisassemblyState&, uint32_t op) {
 }
 
 uint32_t PPC32Emulator::Assembler::asm_lswx(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x215, false, false, false);
+  return this->asm_load_store_x(si, 0x215, false, false, false);
 }
 
 void PPC32Emulator::exec_7C_216_lwbrx(uint32_t op) {
@@ -4079,7 +4079,7 @@ std::string PPC32Emulator::dasm_7C_216_lwbrx(DisassemblyState&, uint32_t op) {
 }
 
 uint32_t PPC32Emulator::Assembler::asm_lwbrx(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x216, false, false, false);
+  return this->asm_load_store_x(si, 0x216, false, false, false);
 }
 
 void PPC32Emulator::exec_7C_217_lfsx(uint32_t op) {
@@ -4093,7 +4093,7 @@ std::string PPC32Emulator::dasm_7C_217_lfsx(DisassemblyState&, uint32_t op) {
 }
 
 uint32_t PPC32Emulator::Assembler::asm_lfsx(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x217, false, false, true);
+  return this->asm_load_store_x(si, 0x217, false, false, true);
 }
 
 void PPC32Emulator::exec_7C_218_srw(uint32_t op) {
@@ -4140,7 +4140,7 @@ std::string PPC32Emulator::dasm_7C_237_lfsux(DisassemblyState&, uint32_t op) {
 }
 
 uint32_t PPC32Emulator::Assembler::asm_lfsux(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x237, false, true, true);
+  return this->asm_load_store_x(si, 0x237, false, true, true);
 }
 
 void PPC32Emulator::exec_7C_253_mfsr(uint32_t op) {
@@ -4211,7 +4211,7 @@ std::string PPC32Emulator::dasm_7C_257_lfdx(DisassemblyState&, uint32_t op) {
 }
 
 uint32_t PPC32Emulator::Assembler::asm_lfdx(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x257, false, false, true);
+  return this->asm_load_store_x(si, 0x257, false, false, true);
 }
 
 void PPC32Emulator::exec_7C_277_lfdux(uint32_t op) {
@@ -4228,7 +4228,7 @@ std::string PPC32Emulator::dasm_7C_277_lfdux(DisassemblyState&, uint32_t op) {
 }
 
 uint32_t PPC32Emulator::Assembler::asm_lfdux(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x277, false, true, true);
+  return this->asm_load_store_x(si, 0x277, false, true, true);
 }
 
 void PPC32Emulator::exec_7C_293_mfsrin(uint32_t op) {
@@ -4259,7 +4259,7 @@ std::string PPC32Emulator::dasm_7C_295_stswx(DisassemblyState&, uint32_t op) {
 }
 
 uint32_t PPC32Emulator::Assembler::asm_stswx(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x295, true, false, false);
+  return this->asm_load_store_x(si, 0x295, true, false, false);
 }
 
 void PPC32Emulator::exec_7C_296_stwbrx(uint32_t op) {
@@ -4275,7 +4275,7 @@ std::string PPC32Emulator::dasm_7C_296_stwbrx(DisassemblyState&, uint32_t op) {
 }
 
 uint32_t PPC32Emulator::Assembler::asm_stwbrx(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x296, true, false, false);
+  return this->asm_load_store_x(si, 0x296, true, false, false);
 }
 
 void PPC32Emulator::exec_7C_297_stfsx(uint32_t op) {
@@ -4289,7 +4289,7 @@ std::string PPC32Emulator::dasm_7C_297_stfsx(DisassemblyState&, uint32_t op) {
 }
 
 uint32_t PPC32Emulator::Assembler::asm_stfsx(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x297, true, false, true);
+  return this->asm_load_store_x(si, 0x297, true, false, true);
 }
 
 void PPC32Emulator::exec_7C_2B7_stfsux(uint32_t op) {
@@ -4306,7 +4306,7 @@ std::string PPC32Emulator::dasm_7C_2B7_stfsux(DisassemblyState&, uint32_t op) {
 }
 
 uint32_t PPC32Emulator::Assembler::asm_stfsux(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x2B7, true, true, true);
+  return this->asm_load_store_x(si, 0x2B7, true, true, true);
 }
 
 void PPC32Emulator::exec_7C_2E5_stswi(uint32_t op) {
@@ -4344,7 +4344,7 @@ std::string PPC32Emulator::dasm_7C_2D7_stfdx(DisassemblyState&, uint32_t op) {
 }
 
 uint32_t PPC32Emulator::Assembler::asm_stfdx(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x2E7, true, false, true);
+  return this->asm_load_store_x(si, 0x2D7, true, false, true);
 }
 
 void PPC32Emulator::exec_7C_2F6_dcba(uint32_t op) {
@@ -4373,7 +4373,7 @@ std::string PPC32Emulator::dasm_7C_2F7_stfdux(DisassemblyState&, uint32_t op) {
 }
 
 uint32_t PPC32Emulator::Assembler::asm_stfdux(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x2F7, true, true, true);
+  return this->asm_load_store_x(si, 0x2F7, true, true, true);
 }
 
 void PPC32Emulator::exec_7C_316_lhbrx(uint32_t op) {
@@ -4385,7 +4385,7 @@ std::string PPC32Emulator::dasm_7C_316_lhbrx(DisassemblyState&, uint32_t op) {
 }
 
 uint32_t PPC32Emulator::Assembler::asm_lhbrx(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x316, false, false, false);
+  return this->asm_load_store_x(si, 0x316, false, false, false);
 }
 
 void PPC32Emulator::exec_7C_318_338_sraw_srawi(uint32_t op) {
@@ -4458,7 +4458,7 @@ std::string PPC32Emulator::dasm_7C_396_sthbrx(DisassemblyState&, uint32_t op) {
 }
 
 uint32_t PPC32Emulator::Assembler::asm_sthbrx(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x396, true, false, false);
+  return this->asm_load_store_x(si, 0x396, true, false, false);
 }
 
 void PPC32Emulator::exec_7C_39A_extsh(uint32_t op) {
@@ -4531,7 +4531,7 @@ std::string PPC32Emulator::dasm_7C_3D7_stfiwx(DisassemblyState&, uint32_t op) {
 }
 
 uint32_t PPC32Emulator::Assembler::asm_stfiwx(const StreamItem& si) {
-  return this->asm_load_store_indexed(si, 0x3D7, true, false, true);
+  return this->asm_load_store_x(si, 0x3D7, true, false, true);
 }
 
 void PPC32Emulator::exec_7C_3F6_dcbz(uint32_t op) {
@@ -4624,7 +4624,7 @@ uint32_t PPC32Emulator::Assembler::asm_load_store_imm(
       op_set_simm(this->resolve_immediate(*mem_arg));
 }
 
-uint32_t PPC32Emulator::Assembler::asm_load_store_indexed(
+uint32_t PPC32Emulator::Assembler::asm_load_store_x(
     const StreamItem& si, uint32_t subopcode, bool is_store, bool is_update, bool is_float) {
   auto data_reg_type = is_float ? ArgType::FLOAT_REGISTER : ArgType::INT_REGISTER;
   const Argument* mem_arg;
@@ -6734,8 +6734,7 @@ void PPC32Emulator::Assembler::assemble(
 
       std::vector<Argument> args;
       if (tokens.size() == 2) {
-        std::string& args_str = tokens[1];
-        phosg::strip_leading_whitespace(args_str);
+        std::string_view args_str = phosg::strip_leading_whitespace_view(std::string_view{tokens[1]});
         if (op_name == ".meta") {
           size_t equals_pos = args_str.find('=');
           if (equals_pos == std::string::npos) {
@@ -6750,11 +6749,8 @@ void PPC32Emulator::Assembler::assemble(
         } else if (op_name == ".address") {
           args.emplace_back(args_str);
         } else {
-          std::vector<std::string> arg_strs = phosg::split_context(args_str, ',');
-          for (auto& arg_str : arg_strs) {
-            phosg::strip_leading_whitespace(arg_str);
-            phosg::strip_trailing_whitespace(arg_str);
-            args.emplace_back(arg_str);
+          for (const auto& arg_str : phosg::split_context_view(args_str, ',')) {
+            args.emplace_back(phosg::strip_whitespace_view(arg_str));
           }
         }
       }
@@ -6921,7 +6917,8 @@ void PPC32Emulator::Assembler::assemble(
   }
 }
 
-bool PPC32Emulator::test_assembler(size_t num_threads, uint32_t start_opcode, bool stop_on_failure, bool verbose) {
+bool PPC32Emulator::test_assembler(
+    size_t num_threads, uint32_t start_opcode, uint64_t end_opcode, bool stop_on_failure, bool verbose) {
   std::array<std::atomic<size_t>, 0x40> errors_histogram;
   for (size_t z = 0; z < errors_histogram.size(); z++) {
     errors_histogram[z] = 0;
@@ -6972,7 +6969,7 @@ bool PPC32Emulator::test_assembler(size_t num_threads, uint32_t start_opcode, bo
   };
 
   uint64_t failed_opcode = phosg::parallel_blocks<uint64_t>(
-      check_opcode, start_opcode, 0x100000000, 0x1000, num_threads, progress_fn);
+      check_opcode, start_opcode, end_opcode, 0x1000, num_threads, progress_fn);
 
   for (size_t z = 0; z < 0x40; z++) {
     size_t count = errors_histogram[z];
@@ -6981,7 +6978,7 @@ bool PPC32Emulator::test_assembler(size_t num_threads, uint32_t start_opcode, bo
     }
   }
 
-  if (failed_opcode < 0x100000000) {
+  if (failed_opcode < end_opcode) {
     std::string disassembly = PPC32Emulator::disassemble_one(0, failed_opcode);
     phosg::fwrite_fmt(stderr, "Failed on {:08X}: {}\n", failed_opcode, disassembly);
     auto assembled = PPC32Emulator::assemble(disassembly);

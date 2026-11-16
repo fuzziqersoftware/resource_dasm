@@ -164,21 +164,33 @@ std::unique_ptr<Node> Node::parse(std::string_view text) {
   // Strip off spaces and fully-enclosing parentheses
   for (;;) {
     size_t starting_size = text.size();
-    while (text.at(0) == ' ') {
-      text = text.substr(1);
+
+    // Strip whitespace from the beginning and end
+    size_t start_offset = 0;
+    size_t end_offset = starting_size - 1;
+    for (; start_offset < starting_size && text[start_offset] == ' '; start_offset++) {
     }
-    while (text.at(text.size() - 1) == ' ') {
-      text = text.substr(0, text.size() - 1);
+    if (start_offset == starting_size) {
+      throw std::invalid_argument("Input consists only of whitespace");
     }
+    for (; end_offset > 0 && text[end_offset] == ' '; end_offset--) {
+    }
+    if (end_offset < start_offset) {
+      throw std::logic_error("Input is only whitespace, but end_offset loop ran anyway");
+    }
+    text = text.substr(start_offset, (end_offset - start_offset) + 1);
+
+    // Strip fully-enclosing parentheses
     if (text.at(0) == '(' && text.at(text.size() - 1) == ')') {
       // It doesn't suffice to just check the first and last characters, since text could be like "(a) && (b)".
       // Instead, we ignore the first and last characters, and don't strip anything if the internal parentheses are
       // unbalanced (that is, paren_level ever goes below 1).
       size_t paren_level = 1;
       for (size_t z = 1; z < text.size() - 1; z++) {
-        if (text[z] == '(') {
+        char ch = text[z];
+        if (ch == '(') {
           paren_level++;
-        } else if (text[z] == ')') {
+        } else if (ch == ')') {
           paren_level--;
           if (paren_level == 0) {
             break;
@@ -203,15 +215,16 @@ std::unique_ptr<Node> Node::parse(std::string_view text) {
     size_t colon_offset = 0;
     size_t paren_level = 0;
     for (size_t z = 0; z < text.size() - 1; z++) {
-      if (text[z] == '(') {
+      char ch = text[z];
+      if (ch == '(') {
         paren_level++;
         continue;
-      } else if (text[z] == ')') {
+      } else if (ch == ')') {
         paren_level--;
         continue;
-      } else if (!paren_level && text[z] == '?' && !qmark_offset) {
+      } else if (!paren_level && (ch == '?') && !qmark_offset) {
         qmark_offset = z;
-      } else if (!paren_level && text[z] == ':' && !colon_offset) {
+      } else if (!paren_level && (ch == ':') && !colon_offset) {
         colon_offset = z;
       }
       if (qmark_offset > 0 && colon_offset > 0 && colon_offset > qmark_offset) {
@@ -225,64 +238,102 @@ std::unique_ptr<Node> Node::parse(std::string_view text) {
   }
 
   // Check for binary operators at the root level
-  using BinType = BinaryOperatorNode::Type;
-  static const std::vector<std::vector<std::pair<std::string, BinaryOperatorNode::Type>>> binary_operator_levels = {
-      {{std::make_pair("||", BinType::LOGICAL_OR)}},
-      {{std::make_pair("&&", BinType::LOGICAL_AND)}},
-      {{std::make_pair("|", BinType::BITWISE_OR)}},
-      {{std::make_pair("^", BinType::BITWISE_XOR)}},
-      {{std::make_pair("&", BinType::BITWISE_AND)}},
-      {{std::make_pair("==", BinType::EQUAL)}, {std::make_pair("!=", BinType::NOT_EQUAL)}},
-      {{std::make_pair("<=", BinType::LESS_OR_EQUAL)}, {std::make_pair(">=", BinType::GREATER_OR_EQUAL)}, {std::make_pair("<", BinType::LESS_THAN)}, {std::make_pair(">", BinType::GREATER_THAN)}},
-      {{std::make_pair("<<", BinType::LEFT_SHIFT)}, {std::make_pair(">>", BinType::RIGHT_SHIFT)}},
-      {{std::make_pair("+", BinType::ADD)}, {std::make_pair("-", BinType::SUBTRACT)}},
-      {{std::make_pair("*", BinType::MULTIPLY)}, {std::make_pair("/", BinType::DIVIDE)}, {std::make_pair("%", BinType::MODULUS)}},
-  };
-  for (const auto& operators : binary_operator_levels) {
+  {
+    struct Match {
+      BinaryOperatorNode::Type type = BinaryOperatorNode::Type::ADD; // Placeholder default; never used if level == 0
+      ssize_t offset = 0;
+      size_t size = 0;
+      size_t level = 0;
+    };
+    Match match;
     ssize_t paren_level = 0;
     // We scan in reverse so we'll preserve operator order in expressions like "A - B - C" - that should parse as
     // (A - B) - C, not A - (B - C).
-    for (ssize_t z = text.size() - 1; z >= 0; z--) {
-      if (text[z] == ')') {
+    for (ssize_t z = text.size() - 1; (z > 0) && (match.level < 10); z--) {
+      char ch = text[z];
+      if (ch == ')') {
         paren_level++;
         continue;
-      } else if (text[z] == '(') {
+      } else if (ch == '(') {
         paren_level--;
         if (paren_level < 0) {
-          throw std::invalid_argument("unbalanced parentheses in expression");
+          throw std::invalid_argument("Unbalanced parentheses in expression");
         }
         continue;
+      } else if (paren_level || (z == static_cast<ssize_t>(text.size() - 1))) {
+        // Only match an operator if it's outside of any parentheses and isn't at the very end
+        continue;
       }
-      // Only match an operator if it's outside of any parentheses and is not at the very beginning (if it is, then
-      // it's a unary operator, which we will parse later)
-      if (!paren_level && (z > 0)) {
-        for (const auto& oper : operators) {
-          // Awful hack (because I'm too lazy to add a tokenization step): if the operator is followed or preceded by
-          // another copy of itself, don't match it (this prevents us from matching & when the token is actually &&)
-          if ((text.size() > z + oper.first.size()) &&
-              ((static_cast<size_t>(z) < oper.first.size()) || (text.compare(z - oper.first.size(), oper.first.size(), oper.first) != 0)) &&
-              (text.compare(z, oper.first.size(), oper.first) == 0) &&
-              (text.compare(z + oper.first.size(), oper.first.size(), oper.first) != 0)) {
-            auto left = Node::parse(text.substr(0, z));
-            auto right = Node::parse(text.substr(z + oper.first.size()));
-            return std::make_unique<BinaryOperatorNode>(oper.second, std::move(left), std::move(right));
-          }
-        }
+
+      // We have at least two chars available; check for all binary operators above the current level. The levels
+      // match the levels in C++ (matching higher-numbered levels should take precedence over matching lower-numbered
+      // levels, so higher-numbered levels match earlier and end up higher in the resulting tree):
+      //   1: * (MULTIPLY), / (DIVIDE), % (MODULUS)
+      //   2: + (ADD), - (SUBTRACT)
+      //   3: << (LEFT_SHIFT), >> (RIGHT_SHIFT)
+      //   4: <= (LESS_OR_EQUAL), >= (GREATER_OR_EQUAL), < (LESS_THAN), > (GREATER_THAN)
+      //   5: == (EQUAL), != (NOT_EQUAL)
+      //   6: & (BITWISE_AND)
+      //   7: ^ (BITWISE_XOR)
+      //   8: | (BITWISE_OR)
+      //   9: && (LOGICAL_AND)
+      //   10: || (LOGICAL_OR)
+      char ch0 = (z > 0) ? text[z - 1] : 0;
+      char ch1 = text[z];
+      char ch2 = text[z + 1];
+      if ((ch1 == '|') && (ch2 == '|')) {
+        match = Match{BinaryOperatorNode::Type::LOGICAL_OR, z, 2, 10};
+      } else if ((match.level < 9) && (ch1 == '&') && (ch2 == '&')) {
+        match = Match{BinaryOperatorNode::Type::LOGICAL_AND, z, 2, 9};
+      } else if ((match.level < 8) && (ch1 == '|') && (ch0 != '|') && (ch2 != '|')) {
+        match = Match{BinaryOperatorNode::Type::BITWISE_OR, z, 1, 8};
+      } else if ((match.level < 7) && (ch1 == '^')) {
+        match = Match{BinaryOperatorNode::Type::BITWISE_XOR, z, 1, 7};
+      } else if ((match.level < 6) && (ch1 == '&') && (ch0 != '&') && (ch2 != '&')) {
+        match = Match{BinaryOperatorNode::Type::BITWISE_AND, z, 1, 6};
+      } else if ((match.level < 5) && (ch1 == '=') && (ch2 == '=')) {
+        match = Match{BinaryOperatorNode::Type::EQUAL, z, 2, 5};
+      } else if ((match.level < 5) && (ch1 == '!') && (ch2 == '=')) {
+        match = Match{BinaryOperatorNode::Type::NOT_EQUAL, z, 2, 5};
+      } else if ((match.level < 4) && (ch1 == '<') && (ch2 == '=')) {
+        match = Match{BinaryOperatorNode::Type::LESS_OR_EQUAL, z, 2, 4};
+      } else if ((match.level < 4) && (ch1 == '>') && (ch2 == '=')) {
+        match = Match{BinaryOperatorNode::Type::GREATER_OR_EQUAL, z, 2, 4};
+      } else if ((match.level < 4) && (ch1 == '<') && (ch0 != '<') && (ch2 != '<')) {
+        match = Match{BinaryOperatorNode::Type::LESS_THAN, z, 1, 4};
+      } else if ((match.level < 4) && (ch1 == '>') && (ch0 != '>') && (ch2 != '>')) {
+        match = Match{BinaryOperatorNode::Type::GREATER_THAN, z, 1, 4};
+      } else if ((match.level < 3) && (ch1 == '<') && (ch2 == '<')) {
+        match = Match{BinaryOperatorNode::Type::LEFT_SHIFT, z, 2, 3};
+      } else if ((match.level < 3) && (ch1 == '>') && (ch2 == '>')) {
+        match = Match{BinaryOperatorNode::Type::RIGHT_SHIFT, z, 2, 3};
+      } else if ((match.level < 2) && (ch1 == '+')) {
+        match = Match{BinaryOperatorNode::Type::ADD, z, 1, 2};
+      } else if ((match.level < 2) && (ch1 == '-')) {
+        match = Match{BinaryOperatorNode::Type::SUBTRACT, z, 1, 2};
+      } else if ((match.level < 1) && (ch1 == '*')) {
+        match = Match{BinaryOperatorNode::Type::MULTIPLY, z, 1, 1};
+      } else if ((match.level < 1) && (ch1 == '/')) {
+        match = Match{BinaryOperatorNode::Type::DIVIDE, z, 1, 1};
+      } else if ((match.level < 1) && (ch1 == '%')) {
+        match = Match{BinaryOperatorNode::Type::MODULUS, z, 1, 1};
       }
     }
-    if (paren_level != 0) {
-      throw std::invalid_argument("unbalanced parentheses in expression");
+    if (match.level > 0) {
+      return std::make_unique<BinaryOperatorNode>(
+          match.type, Node::parse(text.substr(0, match.offset)), Node::parse(text.substr(match.offset + match.size)));
     }
   }
 
   // Check for unary operators
-  if (text[0] == '!') {
+  char ch0 = text[0];
+  if (ch0 == '!') {
     return std::make_unique<UnaryOperatorNode>(UnaryOperatorNode::Type::LOGICAL_NOT, Node::parse(text.substr(1)));
-  } else if (text[0] == '~') {
+  } else if (ch0 == '~') {
     return std::make_unique<UnaryOperatorNode>(UnaryOperatorNode::Type::BITWISE_NOT, Node::parse(text.substr(1)));
-  } else if (text[0] == '+') {
+  } else if (ch0 == '+') {
     return std::make_unique<UnaryOperatorNode>(UnaryOperatorNode::Type::POSITIVE, Node::parse(text.substr(1)));
-  } else if (text[0] == '-') {
+  } else if (ch0 == '-') {
     return std::make_unique<UnaryOperatorNode>(UnaryOperatorNode::Type::NEGATIVE, Node::parse(text.substr(1)));
   }
 
@@ -293,7 +344,7 @@ std::unique_ptr<Node> Node::parse(std::string_view text) {
   if (text == "false") {
     return std::make_unique<ConstantNode>(static_cast<int64_t>(0));
   }
-  if (isdigit(text[0])) {
+  if (isdigit(ch0)) {
     try {
       size_t endpos;
       if (text.contains('.')) {
