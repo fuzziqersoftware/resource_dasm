@@ -37,12 +37,13 @@ public:
   static const char* name_for_segment(Segment segment);
 
   struct Overrides {
-    bool should_clear;
-    Segment segment;
-    bool operand_size;
-    bool address_size;
-    bool wait;
-    bool lock;
+    bool should_clear = true;
+    uint8_t prefix_bytes = 0;
+    Segment segment = Segment::NONE;
+    bool operand_size = false;
+    bool address_size = false;
+    bool wait = false;
+    bool lock = false;
     // All opcodes for which rep/repe/repne (F2/F3) applies:
     // 6C/6D ins (rep)
     // 6E/6F outs (rep)
@@ -51,10 +52,9 @@ public:
     // AC/AD lods (rep)
     // A6/A7 cmps (repe/repne)
     // AE/AF scas (repe/repne)
-    bool repeat_nz;
-    bool repeat_z;
+    bool repeat_nz = false;
+    bool repeat_z = false;
 
-    Overrides() noexcept;
     std::string str() const;
     void on_opcode_complete();
     const char* overridden_segment_name() const;
@@ -376,7 +376,11 @@ public:
       std::function<std::string(const std::string&)> get_include = nullptr,
       uint32_t start_address = 0);
 
-  static bool test_assembler(const std::string& start_opcode = "", bool stop_on_failure = false, bool verbose = false);
+  static bool test_assembler(
+      const std::string& start_opcode = "",
+      size_t max_threads = 0,
+      bool stop_on_failure = false,
+      bool verbose = false);
 
   // NOTE: If the storage size of this enum changes, the format versions implemented in import_state and export_state
   // must also change.
@@ -433,8 +437,8 @@ protected:
     int8_t ea_index_reg = -1; // -1 = no reg (also ea_index_scale should be -1 or 0)
     int8_t ea_index_scale = -1; // -1 (ea_reg is not to be dereferenced), 0 (no index reg), 1, 2, 4, or 8
     int32_t ea_disp = 0;
-    bool has_disp8 = false;
-    bool has_disp32 = false;
+    uint8_t disp_size = 0;
+    bool address_size_override = false;
 
     DecodedRM() = default;
     DecodedRM(int8_t ea_reg, int32_t ea_disp);
@@ -499,9 +503,12 @@ protected:
     return this->fetch_instruction_data<phosg::le_uint32_t>();
   }
 
-  template <typename GetU8T, typename GetU32LT>
-    requires(std::is_invocable_r_v<uint8_t, GetU8T> && std::is_invocable_r_v<uint32_t, GetU32LT>)
-  static DecodedRM fetch_and_decode_rm_t(GetU8T&& get_u8, GetU32LT&& get_u32l);
+  template <typename GetU8T, typename GetU16LT, typename GetU32LT>
+    requires(std::is_invocable_r_v<uint8_t, GetU8T> &&
+        std::is_invocable_r_v<uint16_t, GetU16LT> &&
+        std::is_invocable_r_v<uint32_t, GetU32LT>)
+  static DecodedRM fetch_and_decode_rm_t(
+      GetU8T&& get_u8, GetU16LT&& get_u16l, GetU32LT&& get_u32l, bool address_size_override);
 
   DecodedRM fetch_and_decode_rm();
   static DecodedRM fetch_and_decode_rm(DisassemblyState& s);
@@ -632,16 +639,18 @@ protected:
   void exec_50_to_57_push(uint8_t opcode);
   void exec_58_to_5F_pop(uint8_t opcode);
   static std::string dasm_50_to_5F_push_pop(DisassemblyState& s);
-  void exec_60_pusha(uint8_t);
-  static std::string dasm_60_pusha(DisassemblyState& s);
-  void exec_61_popa(uint8_t);
-  static std::string dasm_61_popa(DisassemblyState& s);
+  void exec_60_pushaw_pushad(uint8_t);
+  static std::string dasm_60_pushaw_pushad(DisassemblyState& s);
+  void exec_61_popaw_popad(uint8_t);
+  static std::string dasm_61_popaw_popad(DisassemblyState& s);
   void exec_64_fs(uint8_t);
   static std::string dasm_64_fs(DisassemblyState& s);
   void exec_65_gs(uint8_t);
   static std::string dasm_65_gs(DisassemblyState& s);
   void exec_66_operand_size(uint8_t);
   static std::string dasm_66_operand_size(DisassemblyState& s);
+  void exec_67_address_size(uint8_t);
+  static std::string dasm_67_address_size(DisassemblyState& s);
   void exec_68_6A_push(uint8_t);
   static std::string dasm_68_6A_push(DisassemblyState& s);
   void exec_69_6B_imul(uint8_t);
@@ -666,10 +675,10 @@ protected:
   static std::string dasm_98_cbw_cwde(DisassemblyState& s);
   void exec_99_cwd_cdq(uint8_t);
   static std::string dasm_99_cwd_cdq(DisassemblyState& s);
-  void exec_9C_pushf_pushfd(uint8_t);
-  static std::string dasm_9C_pushf_pushfd(DisassemblyState& s);
-  void exec_9D_popf_popfd(uint8_t);
-  static std::string dasm_9D_popf_popfd(DisassemblyState& s);
+  void exec_9C_pushfw_pushfd(uint8_t);
+  static std::string dasm_9C_pushfw_pushfd(DisassemblyState& s);
+  void exec_9D_popfw_popfd(uint8_t);
+  static std::string dasm_9D_popfw_popfd(DisassemblyState& s);
   void exec_9F_lahf(uint8_t);
   static std::string dasm_9F_lahf(DisassemblyState&);
   void exec_A0_A1_A2_A3_mov_eax_memabs(uint8_t opcode);
@@ -712,6 +721,8 @@ protected:
   static std::string dasm_DA_DB_float_cmov_and_int_math(DisassemblyState& s);
   static std::string dasm_DE_float_misc1(DisassemblyState& s);
   static std::string dasm_DF_float_misc2(DisassemblyState& s);
+  void exec_E0_to_E3_jecx_loop_mnemonics(uint8_t opcode);
+  static std::string dasm_E0_to_E3_jecx_loop_mnemonics(DisassemblyState& s);
   void exec_E4_E5_EC_ED_in(uint8_t opcode);
   static std::string dasm_E4_E5_EC_ED_in(DisassemblyState& s);
   void exec_E6_E7_EE_EF_out(uint8_t opcode);
@@ -720,6 +731,8 @@ protected:
   static std::string dasm_E8_E9_call_jmp(DisassemblyState& s);
   void exec_EB_jmp(uint8_t opcode);
   static std::string dasm_EB_jmp(DisassemblyState& s);
+  void exec_F0_lock(uint8_t opcode);
+  static std::string dasm_F0_lock(DisassemblyState& s);
   void exec_F2_F3_repz_repnz(uint8_t opcode);
   static std::string dasm_F2_F3_repz_repnz(DisassemblyState& s);
   void exec_F5_cmc(uint8_t);
@@ -794,7 +807,7 @@ protected:
 
   struct Assembler {
     struct Argument {
-      enum Type {
+      enum Type : uint8_t {
         INT_REGISTER = 0x01, // "eax", "ecx", etc. (reg_num)
         FLOAT_REGISTER = 0x02, // "st0", "st1", etc. (reg_num); plain "st" parsed as "st0"
         XMM_REGISTER = 0x04, // "xmm0", "xmm1", etc. (reg_num)
@@ -818,7 +831,8 @@ protected:
         MEM_OR_REG = MEMORY_REFERENCE | INT_REGISTER | FLOAT_REGISTER | XMM_REGISTER,
       };
       Type type;
-      uint8_t operand_size = 0; // 0 = unspecified; otherwise 1, 2, 4, or 8
+      uint8_t address_size = 0; // Must be 2 or 4 for memory references
+      uint8_t operand_size = 0; // 0 = unspecified; otherwise 1, 2, 4, 8, or 16
       uint8_t reg_num = 0;
       uint8_t index_reg_num = 0;
       uint8_t segment_reg_num = 0xFF;
@@ -831,6 +845,8 @@ protected:
       Argument(const std::string& text, bool raw = false);
 
       bool is_reg_ref() const;
+      uint8_t rm_type16() const;
+
       std::string str() const;
     };
 
@@ -839,9 +855,10 @@ protected:
     struct StreamItem {
       size_t offset = 0;
       size_t address = 0;
-      size_t fixed_address = 0;
+      ssize_t fixed_address = -1; // -1 = no fixed address
       size_t index = 0;
       size_t line_num = 0;
+      std::vector<std::string> prefix_names;
       std::string op_name;
       std::vector<Argument> args;
       std::string assembled_data;
@@ -850,7 +867,7 @@ protected:
 
       std::string str() const;
 
-      uint8_t resolve_operand_size(phosg::StringWriter& w, size_t max_args = 0) const;
+      uint8_t resolve_operand_size(phosg::StringWriter& w, size_t max_args = 0, uint8_t default_size = 0) const;
       void check_arg_types(std::initializer_list<Argument::Type> types) const;
       [[nodiscard]] bool arg_types_match(std::initializer_list<Argument::Type> types) const;
       void check_arg_operand_sizes(std::initializer_list<uint8_t> operand_sizes) const;
@@ -883,11 +900,12 @@ protected:
 
     AssembleResult assemble(const std::string& text, std::function<std::string(const std::string&)> get_include);
 
-    void encode_segment_override(phosg::StringWriter& w, const Argument& mem_ref) const;
+    void encode_prefixes(phosg::StringWriter& w, const StreamItem& si) const;
+    void encode_mem_overrides(phosg::StringWriter& w, const Argument& mem_ref) const;
     void encode_imm(phosg::StringWriter& w, uint64_t value, uint8_t operand_size) const;
     void encode_rm(phosg::StringWriter& w, const Argument& mem_ref, const Argument& reg_ref) const;
     void encode_rm(phosg::StringWriter& w, const Argument& mem_ref, uint8_t op_type) const;
-    uint32_t compute_branch_target_from_arg0(const StreamItem& si) const;
+    uint32_t compute_branch_target_from_arg0(const StreamItem& si, size_t long_form_size) const;
     int64_t expr_env_lookup(const std::string& name, bool is_label_def = false) const;
     int64_t resolve_immediate(const Argument& arg, bool is_label_def = false) const;
 
@@ -931,21 +949,24 @@ protected:
     void asm_lahf_sahf(phosg::StringWriter& w, StreamItem& si) const;
     void asm_lea(phosg::StringWriter& w, StreamItem& si) const;
     void asm_leave(phosg::StringWriter& w, StreamItem& si) const;
-    void asm_lock(phosg::StringWriter& w, StreamItem& si) const;
     void asm_mov(phosg::StringWriter& w, StreamItem& si) const;
     void asm_movbe(phosg::StringWriter& w, StreamItem& si) const;
     void asm_movsx_movzx(phosg::StringWriter& w, StreamItem& si) const;
+    void asm_movups_movss_movupd_movsd(phosg::StringWriter& w, StreamItem& si) const;
+    void asm_movd(phosg::StringWriter& w, StreamItem& si) const;
+    void asm_movq(phosg::StringWriter& w, StreamItem& si) const;
+    void asm_movdqa_movdqu(phosg::StringWriter& w, StreamItem& si) const;
     void asm_neg_not(phosg::StringWriter& w, StreamItem& si) const;
     void asm_nop(phosg::StringWriter& w, StreamItem& si) const;
+    void asm_prefetches(phosg::StringWriter& w, StreamItem& si) const;
     void asm_pop_push(phosg::StringWriter& w, StreamItem& si) const;
-    void asm_popa_popad(phosg::StringWriter& w, StreamItem& si) const;
+    void asm_popaw_popad(phosg::StringWriter& w, StreamItem& si) const;
     void asm_popcnt(phosg::StringWriter& w, StreamItem& si) const;
-    void asm_popf_popfd(phosg::StringWriter& w, StreamItem& si) const;
-    void asm_pusha_pushad(phosg::StringWriter& w, StreamItem& si) const;
-    void asm_pushf_pushfd(phosg::StringWriter& w, StreamItem& si) const;
+    void asm_popfw_popfd(phosg::StringWriter& w, StreamItem& si) const;
+    void asm_pushaw_pushad(phosg::StringWriter& w, StreamItem& si) const;
+    void asm_pushfw_pushfd(phosg::StringWriter& w, StreamItem& si) const;
     void asm_rol_ror_rcl_rcr_shl_sal_shr_sar(phosg::StringWriter& w, StreamItem& si) const;
     void asm_rdtsc(phosg::StringWriter& w, StreamItem& si) const;
-    void asm_rep_mnemomics(phosg::StringWriter& w, StreamItem& si) const;
     void asm_ret(phosg::StringWriter& w, StreamItem& si) const;
     void asm_salc_setalc(phosg::StringWriter& w, StreamItem& si) const;
     void asm_set_mnemonics(phosg::StringWriter& w, StreamItem& si) const;
@@ -986,6 +1007,7 @@ protected:
     void asm_fldln2(phosg::StringWriter& w, StreamItem& si) const;
     void asm_fldz(phosg::StringWriter& w, StreamItem& si) const;
     void asm_fxch(phosg::StringWriter& w, StreamItem& si) const;
+    void asm_fxch7(phosg::StringWriter& w, StreamItem& si) const;
     void asm_fst_fstp(phosg::StringWriter& w, StreamItem& si) const;
     void asm_fnop(phosg::StringWriter& w, StreamItem& si) const;
     void asm_fchs(phosg::StringWriter& w, StreamItem& si) const;
@@ -1016,6 +1038,7 @@ protected:
     void asm_fneni(phosg::StringWriter& w, StreamItem& si) const;
     void asm_fndisi(phosg::StringWriter& w, StreamItem& si) const;
     void asm_fnsetpm(phosg::StringWriter& w, StreamItem& si) const;
+    void asm_frstpm(phosg::StringWriter& w, StreamItem& si) const;
     void asm_ffree_ffreep(phosg::StringWriter& w, StreamItem& si) const;
     void asm_fucom_fucomi_fucomp_fucomip(phosg::StringWriter& w, StreamItem& si) const;
     void asm_fbld(phosg::StringWriter& w, StreamItem& si) const;

@@ -34,6 +34,7 @@ static void* reserve_mem(size_t size) {
 
 static void unreserve_mem(void* base, size_t size) {
 #ifdef PHOSG_WINDOWS
+  (void)size;
   if (!VirtualFree(base, 0, MEM_RELEASE)) {
     throw std::runtime_error("Cannot unreserve context address space");
   }

@@ -28,6 +28,11 @@ static bool can_encode_as_int8(int64_t value) {
   return (masked == 0xFFFFFF80) || (masked == 0);
 }
 
+static bool can_encode_as_int16(int64_t value) {
+  uint32_t masked = (value & 0xFFFF8000);
+  return (masked == 0xFFFF8000) || (masked == 0);
+}
+
 const char* X86Emulator::name_for_segment(Segment segment) {
   switch (segment) {
     case Segment::NONE:
@@ -45,7 +50,7 @@ const char* X86Emulator::name_for_segment(Segment segment) {
     case Segment::SS:
       return "ss";
     default:
-      throw std::logic_error("invalid segment");
+      throw std::logic_error("Invalid segment");
   }
 }
 
@@ -72,7 +77,7 @@ std::string X86Emulator::DisassemblyState::annotation_for_rm_ea(
           } else if (operand_size == 64) {
             value_str = std::format("0x{:016X}", this->emu->mem->read_u64l(addr));
           } else {
-            value_str = "DATA:" + phosg::format_data_string(this->emu->mem->read(addr, operand_size >> 8), phosg::FormatDataStringFlags::HEX_ONLY);
+            value_str = "DATA:" + phosg::format_data_string(this->emu->mem->read(addr, operand_size >> 3), phosg::FormatDataStringFlags::HEX_ONLY);
           }
         } catch (const std::exception& e) {
           value_str = std::format("(unreadable: {})", e.what());
@@ -127,7 +132,7 @@ static uint32_t get_operand(phosg::StringReader& r, uint8_t operand_size) {
   } else if (operand_size == 32) {
     return r.get_u32l();
   } else {
-    throw std::logic_error("invalid operand size in get_operand");
+    throw std::logic_error("Invalid operand size in get_operand");
   }
 }
 
@@ -245,13 +250,13 @@ void X86Emulator::Regs::set_by_name(const std::string& reg_name, uint32_t value)
   } else if (lower_name == "eflags") {
     this->eflags = value;
   } else {
-    throw std::invalid_argument("unknown x86 register");
+    throw std::invalid_argument("Unknown x86 register");
   }
 }
 
 uint8_t& X86Emulator::Regs::reg8(uint8_t which) {
   if (which & ~7) {
-    throw std::logic_error("invalid register index");
+    throw std::logic_error("Invalid register index");
   }
   if (which & 4) {
     return this->regs[which & 3].u8.h;
@@ -262,14 +267,14 @@ uint8_t& X86Emulator::Regs::reg8(uint8_t which) {
 
 phosg::le_uint16_t& X86Emulator::Regs::reg16(uint8_t which) {
   if (which & ~7) {
-    throw std::logic_error("invalid register index");
+    throw std::logic_error("Invalid register index");
   }
   return this->regs[which].u16;
 }
 
 phosg::le_uint32_t& X86Emulator::Regs::reg32(uint8_t which) {
   if (which & ~7) {
-    throw std::logic_error("invalid register index");
+    throw std::logic_error("Invalid register index");
   }
   return this->regs[which].u;
 }
@@ -286,21 +291,21 @@ const phosg::le_uint32_t& X86Emulator::Regs::reg32(uint8_t which) const {
 
 phosg::le_uint32_t& X86Emulator::Regs::xmm32(uint8_t which) {
   if (which & ~7) {
-    throw std::logic_error("invalid register index");
+    throw std::logic_error("Invalid register index");
   }
   return this->xmm[which].u32[0];
 }
 
 phosg::le_uint64_t& X86Emulator::Regs::xmm64(uint8_t which) {
   if (which & ~7) {
-    throw std::logic_error("invalid register index");
+    throw std::logic_error("Invalid register index");
   }
   return this->xmm[which].u64[0];
 }
 
 X86Emulator::Regs::XMMReg& X86Emulator::Regs::xmm128(uint8_t which) {
   if (which & ~7) {
-    throw std::logic_error("invalid register index");
+    throw std::logic_error("Invalid register index");
   }
   return this->xmm[which];
 }
@@ -323,7 +328,7 @@ uint32_t X86Emulator::Regs::read(uint8_t which, uint8_t size) const {
   } else if (size == 32) {
     return this->reg32(which);
   } else {
-    throw std::logic_error("invalid operand size");
+    throw std::logic_error("Invalid operand size");
   }
 }
 
@@ -335,7 +340,7 @@ X86Emulator::Regs::XMMReg X86Emulator::Regs::read_xmm(uint8_t which, uint8_t siz
   } else if (size == 64) {
     ret.u64[1] = 0;
   } else if (size != 128) {
-    throw std::logic_error("invalid xmm access size");
+    throw std::logic_error("Invalid xmm access size");
   }
   return ret;
 }
@@ -392,7 +397,7 @@ bool X86Emulator::Regs::check_condition(uint8_t cc) {
     case 0x0F: // nle/g
       return (this->read_flag(ZF) || (this->read_flag(SF) != this->read_flag(OF))) != (cc & 1);
     default:
-      throw std::logic_error("invalid condition code");
+      throw std::logic_error("Invalid condition code");
   }
 }
 
@@ -612,7 +617,7 @@ T X86Emulator::Regs::set_flags_integer_subtract_with_borrow(T a, T b, uint32_t a
 void X86Emulator::Regs::import_state(FILE* stream) {
   uint8_t version = phosg::freadx<uint8_t>(stream);
   if (version > 2) {
-    throw std::runtime_error("unknown format version");
+    throw std::runtime_error("Unknown format version");
   }
 
   for (size_t x = 0; x < 8; x++) {
@@ -711,7 +716,7 @@ void X86Emulator::set_behavior_by_name(const std::string& name) {
   } else if (name == "windows-arm-emu") {
     this->behavior = Behavior::WINDOWS_ARM_EMULATOR;
   } else {
-    throw std::runtime_error("invalid x86 behavior name");
+    throw std::runtime_error("Invalid x86 behavior name");
   }
 }
 
@@ -724,11 +729,13 @@ void X86Emulator::set_time_base(const std::vector<uint64_t>& tsc_overrides) {
   this->tsc_overrides.insert(this->tsc_overrides.end(), tsc_overrides.begin(), tsc_overrides.end());
 }
 
-template <typename GetU8T, typename GetU32LT>
-  requires(std::is_invocable_r_v<uint8_t, GetU8T> && std::is_invocable_r_v<uint32_t, GetU32LT>)
-X86Emulator::DecodedRM X86Emulator::fetch_and_decode_rm_t(GetU8T&& get_u8, GetU32LT&& get_u32l) {
+template <typename GetU8T, typename GetU16LT, typename GetU32LT>
+  requires(std::is_invocable_r_v<uint8_t, GetU8T> &&
+      std::is_invocable_r_v<uint16_t, GetU16LT> &&
+      std::is_invocable_r_v<uint32_t, GetU32LT>)
+X86Emulator::DecodedRM X86Emulator::fetch_and_decode_rm_t(
+    GetU8T&& get_u8, GetU16LT&& get_u16l, GetU32LT&& get_u32l, bool address_size_override) {
   uint8_t rm = get_u8();
-  uint8_t sib = 0;
 
   DecodedRM ret;
   ret.non_ea_reg = (rm >> 3) & 7;
@@ -736,38 +743,90 @@ X86Emulator::DecodedRM X86Emulator::fetch_and_decode_rm_t(GetU8T&& get_u8, GetU3
   ret.ea_index_reg = -1;
   ret.ea_index_scale = 0;
   ret.ea_disp = 0;
+  ret.address_size_override = address_size_override;
 
   uint8_t mode = (rm >> 6) & 3;
   if (mode == 3) {
     ret.ea_index_scale = -1; // ea_reg is a register ref, not a mem ref
 
-  } else if (mode == 0 && ret.ea_reg == 5) {
-    ret.ea_reg = -1;
-    ret.ea_disp = static_cast<int32_t>(get_u32l());
-    ret.has_disp32 = true;
-
-  } else {
-    if (ret.ea_reg == 4) {
-      sib = get_u8();
-      ret.ea_reg = sib & 7;
-      if ((ret.ea_reg == 5) && (mode == 0)) {
-        ret.ea_reg = -1;
-        ret.ea_disp = get_u32l();
-        ret.has_disp32 = true;
-      }
-      ret.ea_index_reg = (sib >> 3) & 7;
-      if (ret.ea_index_reg == 4) {
-        ret.ea_index_reg = -1;
-      } else {
-        ret.ea_index_scale = 1 << ((sib >> 6) & 3);
-      }
+  } else if (address_size_override) { // 16-bit addressing
+    switch (ret.ea_reg) {
+      case 0: // [bx + si + (optional disp)]
+        ret.ea_reg = 3; // bx
+        ret.ea_index_reg = 6; // si
+        ret.ea_index_scale = 1;
+        break;
+      case 1: // [bx + di + (optional disp)]
+        ret.ea_reg = 3; // bx
+        ret.ea_index_reg = 7; // di
+        ret.ea_index_scale = 1;
+        break;
+      case 2: // [bp + si + (optional disp)]
+        ret.ea_reg = 5; // bp
+        ret.ea_index_reg = 6; // si
+        ret.ea_index_scale = 1;
+        break;
+      case 3: // [bp + di + (optional disp)]
+        ret.ea_reg = 5; // bp
+        ret.ea_index_reg = 7; // di
+        ret.ea_index_scale = 1;
+        break;
+      case 4: // [si + (optional disp)]
+        ret.ea_reg = 6; // si
+        break;
+      case 5: // [di + (optional disp)]
+        ret.ea_reg = 7; // di
+        break;
+      case 6: // [disp16] or [bp + disp]
+        if (mode == 0) {
+          ret.ea_reg = -1;
+          ret.ea_disp = get_u16l();
+          ret.disp_size = 2;
+        } else {
+          ret.ea_reg = 5; // bp
+        }
+        break;
+      case 7: // [bx + (optional disp)]
+        ret.ea_reg = 3; // bx
+        break;
     }
     if (mode == 1) {
       ret.ea_disp = static_cast<int8_t>(get_u8());
-      ret.has_disp8 = true;
+      ret.disp_size = 1;
     } else if (mode == 2) {
+      ret.ea_disp = static_cast<int16_t>(get_u16l());
+      ret.disp_size = 2;
+    }
+
+  } else { // 32-bit addressing
+    if ((mode == 0) && (ret.ea_reg == 5)) {
+      ret.ea_reg = -1;
       ret.ea_disp = static_cast<int32_t>(get_u32l());
-      ret.has_disp32 = true;
+      ret.disp_size = 4;
+
+    } else {
+      if (ret.ea_reg == 4) {
+        uint8_t sib = get_u8();
+        ret.ea_reg = sib & 7;
+        if ((ret.ea_reg == 5) && (mode == 0)) {
+          ret.ea_reg = -1;
+          ret.ea_disp = static_cast<int32_t>(get_u32l());
+          ret.disp_size = 4;
+        }
+        ret.ea_index_reg = (sib >> 3) & 7;
+        if (ret.ea_index_reg == 4) {
+          ret.ea_index_reg = -1;
+        } else {
+          ret.ea_index_scale = 1 << ((sib >> 6) & 3);
+        }
+      }
+      if (mode == 1) {
+        ret.ea_disp = static_cast<int8_t>(get_u8());
+        ret.disp_size = 1;
+      } else if (mode == 2) {
+        ret.ea_disp = static_cast<int32_t>(get_u32l());
+        ret.disp_size = 4;
+      }
     }
   }
 
@@ -776,12 +835,12 @@ X86Emulator::DecodedRM X86Emulator::fetch_and_decode_rm_t(GetU8T&& get_u8, GetU3
 
 X86Emulator::DecodedRM X86Emulator::fetch_and_decode_rm(DisassemblyState& s) {
   auto ret = X86Emulator::fetch_and_decode_rm_t(
-      [&s]() -> uint8_t { return s.r.get_u8(); }, [&s]() -> uint32_t { return s.r.get_u32l(); });
-  if (ret.has_disp8) {
-    s.imm_offsets.emplace(std::make_pair(s.r.where() - 1, 1));
-  }
-  if (ret.has_disp32) {
-    s.imm_offsets.emplace(std::make_pair(s.r.where() - 4, 4));
+      [&s]() -> uint8_t { return s.r.get_u8(); },
+      [&s]() -> uint16_t { return s.r.get_u16l(); },
+      [&s]() -> uint32_t { return s.r.get_u32l(); },
+      s.overrides.address_size);
+  if (ret.disp_size) {
+    s.imm_offsets.emplace(std::make_pair(s.r.where() - ret.disp_size, ret.disp_size));
   }
   return ret;
 }
@@ -789,12 +848,14 @@ X86Emulator::DecodedRM X86Emulator::fetch_and_decode_rm(DisassemblyState& s) {
 X86Emulator::DecodedRM X86Emulator::fetch_and_decode_rm() {
   return this->fetch_and_decode_rm_t(
       [this]() -> uint8_t { return this->fetch_instruction_byte(); },
-      [this]() -> uint32_t { return this->fetch_instruction_dword(); });
+      [this]() -> uint16_t { return this->fetch_instruction_word(); },
+      [this]() -> uint32_t { return this->fetch_instruction_dword(); },
+      this->overrides.address_size);
 }
 
 static const char* name_for_reg(uint8_t reg, uint8_t operand_size) {
   if (reg & ~7) {
-    throw std::logic_error("invalid register index");
+    throw std::logic_error("Invalid register index");
   }
   if (operand_size == 8) {
     static const char* const reg_names[8] = {"al", "cl", "dl", "bl", "ah", "ch", "dh", "bh"};
@@ -806,13 +867,13 @@ static const char* name_for_reg(uint8_t reg, uint8_t operand_size) {
     static const char* const reg_names[8] = {"eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi"};
     return reg_names[reg];
   } else {
-    throw std::logic_error("invalid operand size");
+    throw std::logic_error("Invalid operand size");
   }
 }
 
 static const char* name_for_st_reg(uint8_t reg) {
   if (reg & ~7) {
-    throw std::logic_error("invalid register index");
+    throw std::logic_error("Invalid register index");
   }
   static const char* const reg_names[8] = {"st0", "st1", "st2", "st3", "st4", "st5", "st6", "st7"};
   return reg_names[reg];
@@ -820,7 +881,7 @@ static const char* name_for_st_reg(uint8_t reg) {
 
 static const char* name_for_xmm_reg(uint8_t reg) {
   if (reg & ~7) {
-    throw std::logic_error("invalid register index");
+    throw std::logic_error("Invalid register index");
   }
   static const char* const reg_names[8] = {"xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7"};
   return reg_names[reg];
@@ -840,68 +901,63 @@ std::string X86Emulator::DecodedRM::ea_str(uint8_t operand_size, uint8_t flags, 
     } else {
       return name_for_reg(this->ea_reg, operand_size);
     }
-
-  } else {
-    std::vector<std::string> tokens;
-    if (this->ea_reg >= 0) {
-      tokens.emplace_back(name_for_reg(this->ea_reg, 32));
-    }
-    if (this->ea_index_scale > 0) {
-      if (!tokens.empty()) {
-        tokens.emplace_back("+");
-      }
-      tokens.emplace_back(name_for_reg(this->ea_index_reg, 32));
-      if (this->ea_index_scale > 1) {
-        tokens.emplace_back("*");
-        tokens.emplace_back(std::format("{}", this->ea_index_scale));
-      }
-    }
-    // If there are no other tokens, this is likely an absolute reference, even if it is zero. Some programs do this
-    // with non-default segment overrides, or these opcodes can appear when the actual offset is to be filled in later
-    // (e.g. by a relocation adjustment). Unlike displacements with registers, we treat ths value as unsigned here.
-    if (this->ea_disp || tokens.empty()) {
-      if (tokens.empty()) {
-        tokens.emplace_back(phosg::hex(static_cast<uint32_t>(this->ea_disp)));
-      } else {
-        if (this->ea_disp > 0) {
-          tokens.emplace_back("+");
-          tokens.emplace_back(std::format("0x{:08X}", this->ea_disp));
-        } else if (static_cast<uint32_t>(this->ea_disp) != 0x80000000) {
-          tokens.emplace_back("-");
-          tokens.emplace_back(std::format("0x{:08X}", -this->ea_disp));
-        } else {
-          tokens.emplace_back("-");
-          tokens.emplace_back("0x80000000");
-        }
-      }
-    }
-    std::string ret;
-    if (!(flags & RMF::SUPPRESS_OPERAND_SIZE)) {
-      if (operand_size == 8) {
-        ret = "byte ";
-      } else if (operand_size == 16) {
-        ret = "word ";
-      } else if (operand_size == 32) {
-        ret = "dword ";
-      } else if (operand_size == 64) {
-        ret = "qword ";
-      } else if (operand_size == 80) {
-        ret = "long double ";
-      } else if (operand_size == 128) {
-        ret = "oword ";
-      } else {
-        ret = std::format("(0x{:02X}) ", operand_size);
-      }
-    }
-    if (override_segment != Segment::NONE) {
-      ret += name_for_segment(override_segment);
-      ret += ':';
-    }
-    ret += '[';
-    ret += phosg::join(tokens, " ");
-    ret += ']';
-    return ret;
   }
+
+  std::string ret;
+  if (!(flags & RMF::SUPPRESS_OPERAND_SIZE)) {
+    if (operand_size == 8) {
+      ret = "byte ";
+    } else if (operand_size == 16) {
+      ret = "word ";
+    } else if (operand_size == 32) {
+      ret = "dword ";
+    } else if (operand_size == 64) {
+      ret = "qword ";
+    } else if (operand_size == 80) {
+      ret = "long double ";
+    } else if (operand_size == 128) {
+      ret = "oword ";
+    } else {
+      ret = std::format("<<operand size {}>> ", operand_size);
+    }
+  }
+  if (override_segment != Segment::NONE) {
+    ret += name_for_segment(override_segment);
+    ret += ':';
+  }
+
+  size_t expr_start_offset = ret.size();
+  if (this->ea_reg >= 0) {
+    ret.push_back((ret.size() == expr_start_offset) ? '[' : ' ');
+    ret += name_for_reg(this->ea_reg, this->address_size_override ? 16 : 32);
+  }
+  if (this->ea_index_scale > 0) {
+    if (ret.size() != expr_start_offset) {
+      ret += " + ";
+    } else {
+      ret.push_back('[');
+    }
+    ret += name_for_reg(this->ea_index_reg, this->address_size_override ? 16 : 32);
+    if (this->ea_index_scale > 1) {
+      ret += std::format(" * {}", this->ea_index_scale);
+    }
+  }
+  // If there are no other tokens, this is likely an absolute reference, even if it is zero. Some programs do this
+  // with non-default segment overrides, or these opcodes can appear when the actual offset is to be filled in later
+  // (e.g. by a relocation adjustment). Unlike displacements with registers, we treat ths value as unsigned here.
+  if (ret.size() == expr_start_offset) {
+    return std::format("{}[0x{:08X}]", ret, static_cast<uint32_t>(this->ea_disp));
+  } else if (this->ea_disp || (ret.size() == expr_start_offset)) {
+    if (this->ea_disp > 0) {
+      ret += std::format(" + 0x{:08X}", this->ea_disp);
+    } else if (static_cast<uint32_t>(this->ea_disp) != 0x80000000) {
+      ret += std::format(" - 0x{:08X}", -this->ea_disp);
+    } else {
+      ret += " - 0x80000000";
+    }
+  }
+  ret.push_back(']');
+  return ret;
 }
 
 std::string X86Emulator::DecodedRM::non_ea_str(uint8_t operand_size, uint8_t flags) const {
@@ -935,12 +991,17 @@ uint32_t X86Emulator::resolve_mem_ea(const DecodedRM& rm) const {
   uint32_t index_component = 0;
   uint32_t disp_component = rm.ea_disp;
   if (rm.ea_reg >= 0) {
-    base_component = this->regs.reg32(rm.ea_reg);
+    base_component = rm.address_size_override ? this->regs.reg16(rm.ea_reg) : this->regs.reg32(rm.ea_reg);
   }
   if (rm.ea_index_scale > 0) {
-    index_component = rm.ea_index_scale * this->regs.reg32(rm.ea_index_reg);
+    index_component = rm.ea_index_scale *
+        (rm.address_size_override ? this->regs.reg16(rm.ea_index_reg) : this->regs.reg32(rm.ea_index_reg));
   }
-  return segment_offset + base_component + index_component + disp_component;
+  if (rm.address_size_override) {
+    return segment_offset + ((base_component + index_component + disp_component) & 0xFFFF);
+  } else {
+    return segment_offset + base_component + index_component + disp_component;
+  }
 }
 
 void X86Emulator::exec_0F_extensions(uint8_t) {
@@ -986,7 +1047,7 @@ T X86Emulator::exec_integer_math_logic(uint8_t what, T dest, T src) {
       this->regs.set_flags_integer_subtract<T>(dest, src);
       return dest;
     default:
-      throw std::logic_error("invalid operation for low-opcode integer math");
+      throw std::logic_error("Invalid operation for low-opcode integer math");
   }
 }
 
@@ -1009,8 +1070,14 @@ void X86Emulator::exec_0x_1x_2x_3x_x0_x1_x8_x9_mem_reg_math(uint8_t opcode) {
 
 std::string X86Emulator::dasm_0x_1x_2x_3x_x0_x1_x8_x9_mem_reg_math(DisassemblyState& s) {
   DecodedRM rm = X86Emulator::fetch_and_decode_rm(s);
-  return std::format("{:<10}{}",
-      integer_math_opcode_names[(s.opcode >> 3) & 7], s.rm_str(rm, s.standard_operand_size(), RMF::EA_FIRST));
+  auto rm_str = s.rm_str(rm, s.standard_operand_size(), RMF::EA_FIRST);
+  if (!s.overrides.lock) {
+    return std::format("{:<10}{}", integer_math_opcode_names[(s.opcode >> 3) & 7], rm_str);
+  } else if (rm.has_mem_ref() && ((s.opcode & 0x38) != 0x38)) {
+    return std::format("lock {:<5}{}", integer_math_opcode_names[(s.opcode >> 3) & 7], rm_str);
+  } else {
+    return std::format(".invalid  <<lock {} {}>>", integer_math_opcode_names[(s.opcode >> 3) & 7], rm_str);
+  }
 }
 
 void X86Emulator::exec_0x_1x_2x_3x_x2_x3_xA_xB_reg_mem_math(uint8_t opcode) {
@@ -1029,8 +1096,12 @@ void X86Emulator::exec_0x_1x_2x_3x_x2_x3_xA_xB_reg_mem_math(uint8_t opcode) {
 
 std::string X86Emulator::dasm_0x_1x_2x_3x_x2_x3_xA_xB_reg_mem_math(DisassemblyState& s) {
   DecodedRM rm = X86Emulator::fetch_and_decode_rm(s);
-  return std::format("{:<10}{}",
-      integer_math_opcode_names[(s.opcode >> 3) & 7], s.rm_str(rm, s.standard_operand_size(), 0));
+  const char* op_name = integer_math_opcode_names[(s.opcode >> 3) & 7];
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<{} {} with lock prefix>>", op_name, s.rm_str(rm, s.standard_operand_size(), 0));
+  } else {
+    return std::format("{:<10}{}", op_name, s.rm_str(rm, s.standard_operand_size(), 0));
+  }
 }
 
 void X86Emulator::exec_0x_1x_2x_3x_x4_x5_xC_xD_eax_imm_math(uint8_t opcode) {
@@ -1057,63 +1128,75 @@ std::string X86Emulator::dasm_0x_1x_2x_3x_x4_x5_xC_xD_eax_imm_math(DisassemblySt
   } else if (operand_size == 32) {
     imm_hex = phosg::hex<int32_t>(imm);
   } else {
-    throw std::logic_error("invalid operand size");
+    throw std::logic_error("Invalid operand size");
   }
-  return std::format("{:<10}{}, {}",
-      integer_math_opcode_names[(s.opcode >> 3) & 7], name_for_reg(0, operand_size), imm_hex);
+  const char* op_name = integer_math_opcode_names[(s.opcode >> 3) & 7];
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<{} {}, {} with lock prefix>>", op_name, name_for_reg(0, operand_size), imm_hex);
+  } else {
+    return std::format("{:<10}{}, {}", op_name, name_for_reg(0, operand_size), imm_hex);
+  }
 }
 
 void X86Emulator::exec_06_0E_16_1E_0FA0_0FA8_push_segment_reg(uint8_t) {
-  throw std::runtime_error("segment registers are not implemented");
+  throw std::runtime_error("Segment registers are not implemented");
 }
 
 std::string X86Emulator::dasm_06_0E_16_1E_0FA0_0FA8_push_segment_reg(DisassemblyState& s) {
+  if (s.overrides.lock) {
+    return ".invalid  <<push segment register with lock prefix>>";
+  }
   switch (s.opcode) {
     case 0x06:
-      return "push      es";
+      return s.overrides.operand_size ? "pushw     es" : "push      es";
     case 0x0E:
-      return "push      cs";
+      return s.overrides.operand_size ? "pushw     cs" : "push      cs";
     case 0x16:
-      return "push      ss";
+      return s.overrides.operand_size ? "pushw     ss" : "push      ss";
     case 0x1E:
-      return "push      ds";
+      return s.overrides.operand_size ? "pushw     ds" : "push      ds";
     case 0xA0:
-      return "push      fs";
+      return s.overrides.operand_size ? "pushw     fs" : "push      fs";
     case 0xA8:
-      return "push      gs";
+      return s.overrides.operand_size ? "pushw     gs" : "push      gs";
     default:
-      throw std::logic_error("incorrect push segment register opcode");
+      throw std::logic_error("Incorrect push segment register opcode");
   }
 }
 
 void X86Emulator::exec_07_17_1F_0FA1_0FA9_pop_segment_reg(uint8_t) {
-  throw std::runtime_error("segment registers are not implemented");
+  throw std::runtime_error("Segment registers are not implemented");
 }
 
 std::string X86Emulator::dasm_07_17_1F_0FA1_0FA9_pop_segment_reg(DisassemblyState& s) {
+  if (s.overrides.lock) {
+    return ".invalid  <<pop segment register with lock prefix>>";
+  }
   switch (s.opcode) {
     case 0x07:
-      return "pop       es";
+      return s.overrides.operand_size ? "popw      es" : "pop       es";
     case 0x17:
-      return "pop       ss";
+      return s.overrides.operand_size ? "popw      ss" : "pop       ss";
     case 0x1F:
-      return "pop       ds";
+      return s.overrides.operand_size ? "popw      ds" : "pop       ds";
     case 0xA1:
-      return "pop       fs";
+      return s.overrides.operand_size ? "popw      fs" : "pop       fs";
     case 0xA9:
-      return "pop       gs";
+      return s.overrides.operand_size ? "popw      gs" : "pop       gs";
     default:
-      throw std::logic_error("incorrect push segment register opcode");
+      throw std::logic_error("Incorrect pop segment register opcode");
   }
 }
 
 void X86Emulator::exec_26_es(uint8_t) {
   this->overrides.should_clear = false;
+  this->overrides.prefix_bytes++;
   this->overrides.segment = Segment::ES;
 }
 
 std::string X86Emulator::dasm_26_es(DisassemblyState& s) {
   s.overrides.should_clear = false;
+  s.overrides.prefix_bytes++;
   s.overrides.segment = Segment::ES;
   return "";
 }
@@ -1139,30 +1222,39 @@ void X86Emulator::exec_27_2F_daa_das(uint8_t opcode) {
   } else {
     this->regs.replace_flag(Regs::CF, 0);
   }
+
+  this->regs.set_flags_integer_result<uint8_t>(this->regs.r_al());
 }
 
 std::string X86Emulator::dasm_27_2F_daa_das(DisassemblyState& s) {
+  if (s.overrides.lock) {
+    return ".invalid  <<daa/das with lock prefix>>";
+  }
   return (s.opcode & 8) ? "das" : "daa";
 }
 
 void X86Emulator::exec_2E_cs(uint8_t) {
   this->overrides.should_clear = false;
+  this->overrides.prefix_bytes++;
   this->overrides.segment = Segment::CS;
 }
 
 std::string X86Emulator::dasm_2E_cs(DisassemblyState& s) {
   s.overrides.should_clear = false;
+  s.overrides.prefix_bytes++;
   s.overrides.segment = Segment::CS;
   return "";
 }
 
 void X86Emulator::exec_36_ss(uint8_t) {
   this->overrides.should_clear = false;
+  this->overrides.prefix_bytes++;
   this->overrides.segment = Segment::SS;
 }
 
 std::string X86Emulator::dasm_36_ss(DisassemblyState& s) {
   s.overrides.should_clear = false;
+  s.overrides.prefix_bytes++;
   s.overrides.segment = Segment::SS;
   return "";
 }
@@ -1182,16 +1274,21 @@ void X86Emulator::exec_37_3F_aaa_aas(uint8_t opcode) {
 }
 
 std::string X86Emulator::dasm_37_3F_aaa_aas(DisassemblyState& s) {
+  if (s.overrides.lock) {
+    return ".invalid  <<aaa/aas with lock prefix>>";
+  }
   return (s.opcode & 8) ? "aas" : "aaa";
 }
 
 void X86Emulator::exec_3E_ds(uint8_t) {
   this->overrides.should_clear = false;
+  this->overrides.prefix_bytes++;
   this->overrides.segment = Segment::DS;
 }
 
 std::string X86Emulator::dasm_3E_ds(DisassemblyState& s) {
   s.overrides.should_clear = false;
+  s.overrides.prefix_bytes++;
   s.overrides.segment = Segment::DS;
   return "";
 }
@@ -1215,8 +1312,11 @@ void X86Emulator::exec_48_to_4F_dec(uint8_t opcode) {
 }
 
 std::string X86Emulator::dasm_40_to_4F_inc_dec(DisassemblyState& s) {
-  return std::format(
-      "{}       {}", (s.opcode & 8) ? "dec" : "inc", name_for_reg(s.opcode & 7, s.overrides.operand_size ? 16 : 32));
+  if (s.overrides.lock) {
+    return ".invalid  <<inc/dec register with lock prefix>>";
+  }
+  return std::format("{:<10}{}",
+      (s.opcode & 8) ? "dec" : "inc", name_for_reg(s.opcode & 7, s.overrides.operand_size ? 16 : 32));
 }
 
 void X86Emulator::exec_50_to_57_push(uint8_t opcode) {
@@ -1238,11 +1338,14 @@ void X86Emulator::exec_58_to_5F_pop(uint8_t opcode) {
 }
 
 std::string X86Emulator::dasm_50_to_5F_push_pop(DisassemblyState& s) {
-  return std::format(
-      "{}      {}", (s.opcode & 8) ? "pop " : "push", name_for_reg(s.opcode & 7, s.overrides.operand_size ? 16 : 32));
+  if (s.overrides.lock) {
+    return ".invalid  <<push/pop register with lock prefix>>";
+  }
+  const char* op_name = (s.opcode & 8) ? "pop" : "push";
+  return std::format("{:<10}{}", op_name, name_for_reg(s.opcode & 7, s.overrides.operand_size ? 16 : 32));
 }
 
-void X86Emulator::exec_60_pusha(uint8_t) {
+void X86Emulator::exec_60_pushaw_pushad(uint8_t) {
   uint32_t original_esp = this->regs.r_esp();
   if (this->overrides.operand_size) {
     this->push<phosg::le_uint16_t>(this->regs.r_ax());
@@ -1265,100 +1368,138 @@ void X86Emulator::exec_60_pusha(uint8_t) {
   }
 }
 
-std::string X86Emulator::dasm_60_pusha(DisassemblyState& s) {
+std::string X86Emulator::dasm_60_pushaw_pushad(DisassemblyState& s) {
+  if (s.overrides.lock) {
+    return ".invalid  <<pusha with lock prefix>>";
+  }
   uint32_t operand_size = s.overrides.operand_size ? 0x80 : 0x100;
-  return (s.overrides.operand_size ? "pusha" : "pushad") +
-      s.annotation_for_rm_ea(DecodedRM(4, -operand_size), operand_size);
+  return (s.overrides.operand_size ? "pushaw" : "pushad") +
+      s.annotation_for_rm_ea(DecodedRM(4, -(operand_size >> 3)), operand_size);
 }
 
-void X86Emulator::exec_61_popa(uint8_t) {
+void X86Emulator::exec_61_popaw_popad(uint8_t) {
   if (this->overrides.operand_size) {
-    this->regs.w_ax(this->pop<phosg::le_uint16_t>());
-    this->regs.w_cx(this->pop<phosg::le_uint16_t>());
-    this->regs.w_dx(this->pop<phosg::le_uint16_t>());
-    this->regs.w_bx(this->pop<phosg::le_uint16_t>());
-    this->regs.w_sp(this->regs.r_sp() + 2);
-    this->regs.w_bp(this->pop<phosg::le_uint16_t>());
-    this->regs.w_si(this->pop<phosg::le_uint16_t>());
     this->regs.w_di(this->pop<phosg::le_uint16_t>());
+    this->regs.w_si(this->pop<phosg::le_uint16_t>());
+    this->regs.w_bp(this->pop<phosg::le_uint16_t>());
+    this->regs.w_esp(this->regs.r_esp() + 2);
+    this->regs.w_bx(this->pop<phosg::le_uint16_t>());
+    this->regs.w_dx(this->pop<phosg::le_uint16_t>());
+    this->regs.w_cx(this->pop<phosg::le_uint16_t>());
+    this->regs.w_ax(this->pop<phosg::le_uint16_t>());
   } else {
-    this->regs.w_eax(this->pop<phosg::le_uint32_t>());
-    this->regs.w_ecx(this->pop<phosg::le_uint32_t>());
-    this->regs.w_edx(this->pop<phosg::le_uint32_t>());
-    this->regs.w_ebx(this->pop<phosg::le_uint32_t>());
-    this->regs.w_esp(this->regs.r_esp() + 4);
-    this->regs.w_ebp(this->pop<phosg::le_uint32_t>());
-    this->regs.w_esi(this->pop<phosg::le_uint32_t>());
     this->regs.w_edi(this->pop<phosg::le_uint32_t>());
+    this->regs.w_esi(this->pop<phosg::le_uint32_t>());
+    this->regs.w_ebp(this->pop<phosg::le_uint32_t>());
+    this->regs.w_esp(this->regs.r_esp() + 4);
+    this->regs.w_ebx(this->pop<phosg::le_uint32_t>());
+    this->regs.w_edx(this->pop<phosg::le_uint32_t>());
+    this->regs.w_ecx(this->pop<phosg::le_uint32_t>());
+    this->regs.w_eax(this->pop<phosg::le_uint32_t>());
   }
 }
 
-std::string X86Emulator::dasm_61_popa(DisassemblyState& s) {
+std::string X86Emulator::dasm_61_popaw_popad(DisassemblyState& s) {
+  if (s.overrides.lock) {
+    return ".invalid  <<popa with lock prefix>>";
+  }
   uint32_t operand_size = s.overrides.operand_size ? 0x80 : 0x100;
-  return (s.overrides.operand_size ? "popa" : "popad") + s.annotation_for_rm_ea(DecodedRM(4, 0), operand_size);
+  return (s.overrides.operand_size ? "popaw" : "popad") + s.annotation_for_rm_ea(DecodedRM(4, 0), operand_size);
 }
 
 void X86Emulator::exec_64_fs(uint8_t) {
   this->overrides.should_clear = false;
+  this->overrides.prefix_bytes++;
   this->overrides.segment = Segment::FS;
 }
 
 std::string X86Emulator::dasm_64_fs(DisassemblyState& s) {
   s.overrides.should_clear = false;
+  s.overrides.prefix_bytes++;
   s.overrides.segment = Segment::FS;
   return "";
 }
 
 void X86Emulator::exec_65_gs(uint8_t) {
   this->overrides.should_clear = false;
+  this->overrides.prefix_bytes++;
   this->overrides.segment = Segment::GS;
 }
 
 std::string X86Emulator::dasm_65_gs(DisassemblyState& s) {
   s.overrides.should_clear = false;
+  s.overrides.prefix_bytes++;
   s.overrides.segment = Segment::GS;
   return "";
 }
 
 void X86Emulator::exec_66_operand_size(uint8_t) {
   this->overrides.should_clear = false;
+  this->overrides.prefix_bytes++;
   this->overrides.operand_size = true;
 }
 
 std::string X86Emulator::dasm_66_operand_size(DisassemblyState& s) {
   s.overrides.should_clear = false;
+  s.overrides.prefix_bytes++;
   s.overrides.operand_size = true;
+  return "";
+}
+
+void X86Emulator::exec_67_address_size(uint8_t) {
+  this->overrides.should_clear = false;
+  this->overrides.prefix_bytes++;
+  this->overrides.address_size = true;
+}
+
+std::string X86Emulator::dasm_67_address_size(DisassemblyState& s) {
+  s.overrides.should_clear = false;
+  s.overrides.prefix_bytes++;
+  s.overrides.address_size = true;
   return "";
 }
 
 void X86Emulator::exec_68_6A_push(uint8_t opcode) {
   // Unlike most opcodes, these are switched - the higher code is the 8-bit one
+  uint32_t value;
   if (opcode & 2) {
-    this->push<phosg::le_uint32_t>(phosg::sign_extend<uint32_t, uint8_t>(this->fetch_instruction_byte()));
-  } else if (this->overrides.operand_size) {
-    this->push<phosg::le_uint16_t>(this->fetch_instruction_word());
+    value = phosg::sign_extend<uint32_t, uint8_t>(this->fetch_instruction_byte());
   } else {
-    this->push<phosg::le_uint32_t>(this->fetch_instruction_dword());
+    value = this->overrides.operand_size
+        ? phosg::sign_extend<uint32_t, uint16_t>(this->fetch_instruction_word())
+        : this->fetch_instruction_dword();
+  }
+  if (this->overrides.operand_size) {
+    this->push<phosg::le_uint16_t>(value);
+  } else {
+    this->push<phosg::le_uint32_t>(value);
   }
 }
 
 std::string X86Emulator::dasm_68_6A_push(DisassemblyState& s) {
+  uint32_t value;
   std::string annotation;
   if (s.opcode & 2) {
     s.imm_offsets.emplace(std::make_pair(s.r.where(), 1));
-    return std::format("push      0x{:02X}", phosg::sign_extend<uint32_t, uint8_t>(s.r.get_u8()));
+    value = phosg::sign_extend<uint32_t, uint8_t>(s.r.get_u8());
   } else if (s.overrides.operand_size) {
     s.imm_offsets.emplace(std::make_pair(s.r.where(), 2));
-    return std::format("push      0x{:04X}", phosg::sign_extend<uint32_t, uint8_t>(s.r.get_u16l()));
+    value = phosg::sign_extend<uint32_t, uint16_t>(s.r.get_u16l());
   } else {
     s.imm_offsets.emplace(std::make_pair(s.r.where(), 4));
-    return std::format("push      0x{:08X}", s.r.get_u32l()) + s.annotation_for_rm_ea(DecodedRM(4, -4), 32);
+    value = s.r.get_u32l();
+    annotation = s.annotation_for_rm_ea(DecodedRM(4, -4), 32);
+  }
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<push 0x{:08X} with lock prefix>>", value);
+  } else {
+    return std::format("{:<10}0x{:08X}{}", s.overrides.operand_size ? "pushw" : "push", value, annotation);
   }
 }
 
 void X86Emulator::exec_69_6B_imul(uint8_t) {
   this->fetch_and_decode_rm();
-  throw std::runtime_error("unimplemented opcode: imul r16/32, r/m16/32, imm");
+  throw std::runtime_error("Unimplemented opcode: imul r16/32, r/m16/32, imm");
 }
 
 std::string X86Emulator::dasm_69_6B_imul(DisassemblyState& s) {
@@ -1377,26 +1518,44 @@ std::string X86Emulator::dasm_69_6B_imul(DisassemblyState& s) {
   }
 
   uint8_t operand_size = s.overrides.operand_size ? 16 : 32;
-  return std::format("imul      {}, {}", s.rm_str(rm, operand_size, 0), phosg::hex(imm));
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<imul {}, {} with lock prefix>>", s.rm_str(rm, operand_size, 0), phosg::hex(imm));
+  } else {
+    return std::format("imul      {}, {}", s.rm_str(rm, operand_size, 0), phosg::hex(imm));
+  }
 }
 
 void X86Emulator::exec_70_to_7F_jcc(uint8_t opcode) {
   // Always read the offset even if the condition is false, so we don't execute the offset as code immediately after.
   uint32_t offset = phosg::sign_extend<uint32_t, uint8_t>(this->fetch_instruction_byte());
   if (this->regs.check_condition(opcode & 0x0F)) {
-    this->regs.eip += offset;
+    if (this->overrides.operand_size) {
+      this->regs.eip = (this->regs.eip + offset) & 0xFFFF;
+    } else {
+      this->regs.eip += offset;
+    }
   }
 }
 
 std::string X86Emulator::dasm_70_to_7F_jcc(DisassemblyState& s) {
-  std::string opcode_name = "j";
-  opcode_name += name_for_condition_code[s.opcode & 0x0F];
-  opcode_name.resize(10, ' ');
-
+  s.imm_offsets.emplace(std::make_pair(s.r.where(), 1));
   uint32_t offset = phosg::sign_extend<uint32_t, uint8_t>(s.r.get_u8());
   uint32_t dest = s.start_address + s.r.where() + offset;
-  s.branch_refs[dest].branch_addrs.emplace(s.r.where() - 2);
-  return opcode_name + std::format("0x{:08X}", dest) + s.annotation_for_rm_ea(DecodedRM(-1, dest), -1);
+  std::string op_name = "j";
+  op_name += name_for_condition_code[s.opcode & 0x0F];
+  if (s.overrides.operand_size) {
+    op_name += "16";
+    dest &= 0x0000FFFF;
+  }
+  s.branch_refs[dest].branch_addrs.emplace(s.start_address + s.r.where() - 2 - s.overrides.prefix_bytes);
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<{} 0x{:08X} with lock prefix>>", op_name, dest);
+  } else if (s.overrides.segment != Segment::NONE) {
+    return std::format("{} {:<7}0x{:08X}{}",
+        s.overrides.overridden_segment_name(), op_name, dest, s.annotation_for_rm_ea(DecodedRM(-1, dest), -1));
+  } else {
+    return std::format("{:<10}0x{:08X}{}", op_name, dest, s.annotation_for_rm_ea(DecodedRM(-1, dest), -1));
+  }
 }
 
 void X86Emulator::exec_80_to_83_imm_math(uint8_t opcode) {
@@ -1431,7 +1590,13 @@ std::string X86Emulator::dasm_80_to_83_imm_math(DisassemblyState& s) {
     // It looks like 82 is actually identical to 80. Is this true?
     s.imm_offsets.emplace(std::make_pair(s.r.where(), 1));
     int8_t imm = s.r.get_u8();
-    return std::format("{:<10}{}, {}", opcode_name, s.rm_ea_str(rm, 8, 0), phosg::hex(imm));
+    if (!s.overrides.lock) {
+      return std::format("{:<10}{}, {}", opcode_name, s.rm_ea_str(rm, 8, 0), phosg::hex(imm));
+    } else if (rm.has_mem_ref() && (rm.non_ea_reg != 7)) {
+      return std::format("lock {:<5}{}, {}", opcode_name, s.rm_ea_str(rm, 8, 0), phosg::hex(imm));
+    } else {
+      return std::format(".invalid  <<lock {} {}, {}>>", opcode_name, s.rm_ea_str(rm, 8, 0), phosg::hex(imm));
+    }
   } else if (s.overrides.operand_size) {
     int16_t imm;
     if (s.opcode & 2) {
@@ -1441,7 +1606,13 @@ std::string X86Emulator::dasm_80_to_83_imm_math(DisassemblyState& s) {
       s.imm_offsets.emplace(std::make_pair(s.r.where(), 2));
       imm = s.r.get_u16l();
     }
-    return std::format("{:<10}{}, {}", opcode_name, s.rm_ea_str(rm, 16, 0), phosg::hex(imm));
+    if (!s.overrides.lock) {
+      return std::format("{:<10}{}, {}", opcode_name, s.rm_ea_str(rm, 16, 0), phosg::hex(imm));
+    } else if (rm.has_mem_ref() && (rm.non_ea_reg != 7)) {
+      return std::format("lock {:<5}{}, {}", opcode_name, s.rm_ea_str(rm, 16, 0), phosg::hex(imm));
+    } else {
+      return std::format(".invalid  <<lock {} {}, {}>>", opcode_name, s.rm_ea_str(rm, 16, 0), phosg::hex(imm));
+    }
   } else {
     int32_t imm;
     if (s.opcode & 2) {
@@ -1451,7 +1622,13 @@ std::string X86Emulator::dasm_80_to_83_imm_math(DisassemblyState& s) {
       s.imm_offsets.emplace(std::make_pair(s.r.where(), 4));
       imm = s.r.get_u32l();
     }
-    return std::format("{:<10}{}, {}", opcode_name, s.rm_ea_str(rm, 32, 0), phosg::hex(imm));
+    if (!s.overrides.lock) {
+      return std::format("{:<10}{}, {}", opcode_name, s.rm_ea_str(rm, 32, 0), phosg::hex(imm));
+    } else if (rm.has_mem_ref() && (rm.non_ea_reg != 7)) {
+      return std::format("lock {:<5}{}, {}", opcode_name, s.rm_ea_str(rm, 32, 0), phosg::hex(imm));
+    } else {
+      return std::format(".invalid  <<lock {} {}, {}>>", opcode_name, s.rm_ea_str(rm, 32, 0), phosg::hex(imm));
+    }
   }
 }
 
@@ -1468,29 +1645,44 @@ void X86Emulator::exec_84_85_test_rm(uint8_t opcode) {
 
 std::string X86Emulator::dasm_84_85_test_rm(DisassemblyState& s) {
   auto rm = X86Emulator::fetch_and_decode_rm(s);
-  return "test      " + s.rm_str(rm, s.standard_operand_size(), RMF::EA_FIRST);
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<test {} with lock prefix>>", s.rm_str(rm, s.standard_operand_size(), RMF::EA_FIRST));
+  } else {
+    return "test      " + s.rm_str(rm, s.standard_operand_size(), RMF::EA_FIRST);
+  }
 }
 
 void X86Emulator::exec_86_87_xchg_rm(uint8_t opcode) {
   auto rm = this->fetch_and_decode_rm();
   if (!(opcode & 1)) {
-    uint8_t a = this->r_non_ea8(rm);
-    this->w_non_ea8(rm, this->r_ea8(rm));
-    this->w_ea8(rm, a);
+    uint8_t ea_v = this->r_ea8(rm);
+    uint8_t non_ea_v = this->r_non_ea8(rm);
+    this->w_ea8(rm, non_ea_v);
+    this->w_non_ea8(rm, ea_v);
   } else if (this->overrides.operand_size) {
-    uint16_t a = this->r_non_ea16(rm);
-    this->w_non_ea16(rm, this->r_ea16(rm));
-    this->w_ea16(rm, a);
+    uint16_t ea_v = this->r_ea16(rm);
+    uint16_t non_ea_v = this->r_non_ea16(rm);
+    this->w_ea16(rm, non_ea_v);
+    this->w_non_ea16(rm, ea_v);
   } else {
-    uint32_t a = this->r_non_ea32(rm);
-    this->w_non_ea32(rm, this->r_ea32(rm));
-    this->w_ea32(rm, a);
+    uint32_t ea_v = this->r_ea32(rm);
+    uint32_t non_ea_v = this->r_non_ea32(rm);
+    this->w_ea32(rm, non_ea_v);
+    this->w_non_ea32(rm, ea_v);
   }
 }
 
 std::string X86Emulator::dasm_86_87_xchg_rm(DisassemblyState& s) {
   auto rm = X86Emulator::fetch_and_decode_rm(s);
-  return "xchg      " + s.rm_str(rm, s.standard_operand_size(), RMF::EA_FIRST);
+  auto rm_str = s.rm_str(
+      rm, s.standard_operand_size(), (rm.has_mem_ref() || (rm.ea_reg < rm.non_ea_reg)) ? RMF::EA_FIRST : 0);
+  if (!s.overrides.lock) {
+    return "xchg      " + rm_str;
+  } else if (rm.has_mem_ref()) {
+    return "lock xchg " + rm_str;
+  } else {
+    return std::format(".invalid  <<xchg {} with lock prefix>>", rm_str);
+  }
 }
 
 void X86Emulator::exec_88_to_8B_mov_rm(uint8_t opcode) {
@@ -1519,7 +1711,12 @@ void X86Emulator::exec_88_to_8B_mov_rm(uint8_t opcode) {
 
 std::string X86Emulator::dasm_88_to_8B_mov_rm(DisassemblyState& s) {
   auto rm = X86Emulator::fetch_and_decode_rm(s);
-  return "mov       " + s.rm_str(rm, s.standard_operand_size(), (s.opcode & 2) ? 0 : RMF::EA_FIRST);
+  auto rm_str = s.rm_str(rm, s.standard_operand_size(), (s.opcode & 2) ? 0 : RMF::EA_FIRST);
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<mov {} with lock prefix>>", rm_str);
+  } else {
+    return "mov       " + rm_str;
+  }
 }
 
 void X86Emulator::exec_8D_lea(uint8_t) {
@@ -1531,6 +1728,7 @@ void X86Emulator::exec_8D_lea(uint8_t) {
   if (rm.ea_index_scale < 0) {
     throw std::runtime_error("lea effective address is a register");
   }
+  this->overrides.segment = Segment::NONE;
   this->w_non_ea32(rm, this->resolve_mem_ea(rm));
 }
 
@@ -1542,7 +1740,12 @@ std::string X86Emulator::dasm_8D_lea(DisassemblyState& s) {
   if (rm.ea_index_scale < 0) {
     return ".invalid  <<lea with non-memory reference>>";
   }
-  return "lea       " + s.rm_str(rm, 32, RMF::SUPPRESS_OPERAND_SIZE | RMF::SUPPRESS_ADDRESS_TOKEN);
+  auto rm_str = s.rm_str(rm, 32, RMF::SUPPRESS_OPERAND_SIZE | RMF::SUPPRESS_ADDRESS_TOKEN);
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<lea {} with lock prefix>>", rm_str);
+  } else {
+    return "lea       " + rm_str;
+  }
 }
 
 void X86Emulator::exec_8F_pop_rm(uint8_t) {
@@ -1550,7 +1753,7 @@ void X86Emulator::exec_8F_pop_rm(uint8_t) {
   // has been incremented. Check the docs and implement these behaviors correctly.
   auto rm = this->fetch_and_decode_rm();
   if (rm.non_ea_reg) {
-    throw std::runtime_error("invalid pop r/m with non_ea_reg != 0");
+    throw std::runtime_error("Invalid pop r/m with non_ea_reg != 0");
   }
 
   if (this->overrides.operand_size) {
@@ -1566,7 +1769,12 @@ std::string X86Emulator::dasm_8F_pop_rm(DisassemblyState& s) {
     return ".invalid  <<pop r/m with non_ea_reg != 0>>";
   }
   uint8_t operand_size = s.overrides.operand_size ? 16 : 32;
-  return "pop       " + s.rm_ea_str(rm, operand_size, 0) + s.annotation_for_rm_ea(DecodedRM(4, 0), operand_size);
+  auto rm_ea_str = s.rm_ea_str(rm, operand_size, 0);
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<pop {} with lock prefix>>", rm_ea_str);
+  } else {
+    return std::format("pop       {}{}", rm_ea_str, s.annotation_for_rm_ea(DecodedRM(4, 0), operand_size));
+  }
 }
 
 void X86Emulator::exec_90_to_97_xchg_eax(uint8_t opcode) {
@@ -1587,12 +1795,15 @@ void X86Emulator::exec_90_to_97_xchg_eax(uint8_t opcode) {
 }
 
 std::string X86Emulator::dasm_90_to_97_xchg_eax(DisassemblyState& s) {
+  if (s.overrides.lock) {
+    return ".invalid  <<xchg al/ax/eax, reg with lock prefix>>";
+  }
   if (s.overrides.operand_size) {
-    return std::format("xchg      {}, ax", name_for_reg(s.opcode & 7, 16));
+    return std::format("xchg      ax, {}", name_for_reg(s.opcode & 7, 16));
   } else if (s.opcode == 0x90) {
     return "nop";
   } else {
-    return std::format("xchg      {}, eax", name_for_reg(s.opcode & 7, 32));
+    return std::format("xchg      eax, {}", name_for_reg(s.opcode & 7, 32));
   }
 }
 
@@ -1610,7 +1821,11 @@ void X86Emulator::exec_98_cbw_cwde(uint8_t) {
 }
 
 std::string X86Emulator::dasm_98_cbw_cwde(DisassemblyState& s) {
-  return s.overrides.operand_size ? "cbw" : "cwde";
+  if (s.overrides.lock) {
+    return ".invalid  <<cbw/cwde with lock prefix>>";
+  } else {
+    return s.overrides.operand_size ? "cbw" : "cwde";
+  }
 }
 
 void X86Emulator::exec_99_cwd_cdq(uint8_t) {
@@ -1622,10 +1837,14 @@ void X86Emulator::exec_99_cwd_cdq(uint8_t) {
 }
 
 std::string X86Emulator::dasm_99_cwd_cdq(DisassemblyState& s) {
-  return s.overrides.operand_size ? "cwd" : "cdq";
+  if (s.overrides.lock) {
+    return ".invalid  <<cwd/cdq with lock prefix>>";
+  } else {
+    return s.overrides.operand_size ? "cwd" : "cdq";
+  }
 }
 
-void X86Emulator::exec_9C_pushf_pushfd(uint8_t) {
+void X86Emulator::exec_9C_pushfw_pushfd(uint8_t) {
   if (this->overrides.operand_size) {
     this->push<phosg::le_uint16_t>(this->regs.read_eflags() & 0xFFFF);
   } else {
@@ -1634,13 +1853,16 @@ void X86Emulator::exec_9C_pushf_pushfd(uint8_t) {
   }
 }
 
-std::string X86Emulator::dasm_9C_pushf_pushfd(DisassemblyState& s) {
+std::string X86Emulator::dasm_9C_pushfw_pushfd(DisassemblyState& s) {
+  if (s.overrides.lock) {
+    return ".invalid  <<pushf with lock prefix>>";
+  }
   uint8_t operand_size = s.overrides.operand_size ? 16 : 32;
-  return (s.overrides.operand_size ? "pushf    " : "pushfd   ") +
-      s.annotation_for_rm_ea(DecodedRM(4, -operand_size), operand_size);
+  return (s.overrides.operand_size ? "pushfw   " : "pushfd   ") +
+      s.annotation_for_rm_ea(DecodedRM(4, -(operand_size >> 3)), operand_size);
 }
 
-void X86Emulator::exec_9D_popf_popfd(uint8_t) {
+void X86Emulator::exec_9D_popfw_popfd(uint8_t) {
   if (this->overrides.operand_size) {
     static constexpr uint32_t mask = 0x00004DD5;
     this->regs.write_eflags((this->regs.read_eflags() & ~mask) | (this->pop<phosg::le_uint16_t>() & mask));
@@ -1651,9 +1873,12 @@ void X86Emulator::exec_9D_popf_popfd(uint8_t) {
   this->regs.replace_flag(0x00010000, false); // clear RF
 }
 
-std::string X86Emulator::dasm_9D_popf_popfd(DisassemblyState& s) {
+std::string X86Emulator::dasm_9D_popfw_popfd(DisassemblyState& s) {
+  if (s.overrides.lock) {
+    return ".invalid  <<popf with lock prefix>>";
+  }
   uint8_t operand_size = s.overrides.operand_size ? 16 : 32;
-  return (s.overrides.operand_size ? "popf     " : "popfd    ") +
+  return (s.overrides.operand_size ? "popfw    " : "popfd    ") +
       s.annotation_for_rm_ea(DecodedRM(4, 0), operand_size);
 }
 
@@ -1662,12 +1887,12 @@ void X86Emulator::exec_9F_lahf(uint8_t) {
   this->regs.w_ah((this->regs.read_eflags() & 0xD5) | 2);
 }
 
-std::string X86Emulator::dasm_9F_lahf(DisassemblyState&) {
-  return "lahf";
+std::string X86Emulator::dasm_9F_lahf(DisassemblyState& s) {
+  return s.overrides.lock ? ".invalid  <<lahf with lock prefix>>" : "lahf";
 }
 
 void X86Emulator::exec_A0_A1_A2_A3_mov_eax_memabs(uint8_t opcode) {
-  uint32_t addr = this->fetch_instruction_dword();
+  uint32_t addr = this->get_segment_offset() + (this->overrides.address_size ? this->fetch_instruction_word() : this->fetch_instruction_dword());
   if (!(opcode & 1)) {
     if (opcode & 2) {
       this->w_mem<uint8_t>(addr, this->regs.r_al());
@@ -1690,8 +1915,8 @@ void X86Emulator::exec_A0_A1_A2_A3_mov_eax_memabs(uint8_t opcode) {
 }
 
 std::string X86Emulator::dasm_A0_A1_A2_A3_mov_eax_memabs(DisassemblyState& s) {
-  s.imm_offsets.emplace(std::make_pair(s.r.where(), 4));
-  uint32_t addr = s.r.get_u32l();
+  s.imm_offsets.emplace(std::make_pair(s.r.where(), s.overrides.address_size ? 2 : 4));
+  uint32_t addr = s.overrides.address_size ? s.r.get_u16l() : s.r.get_u32l();
 
   std::string seg_name_str;
   const char* seg_name = s.overrides.overridden_segment_name();
@@ -1716,12 +1941,12 @@ std::string X86Emulator::dasm_A0_A1_A2_A3_mov_eax_memabs(DisassemblyState& s) {
     operand_size = 32;
   }
 
-  if (s.opcode & 2) {
-    return std::format("mov       {} {}[0x{:08X}], {}{}",
-        operand_size_str, seg_name_str, addr, reg_name, s.annotation_for_rm_ea(DecodedRM(-1, addr), operand_size));
+  auto mem_str = std::format("{} {}[0x{:08X}]", operand_size_str, seg_name_str, addr);
+  auto annotation = s.annotation_for_rm_ea(DecodedRM(-1, addr), operand_size);
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<mov {}, {} with lock prefix>>", (s.opcode & 2) ? mem_str : reg_name, (s.opcode & 2) ? reg_name : mem_str);
   } else {
-    return std::format("mov       {}, {} {}[0x{:08X}]{}",
-        reg_name, operand_size_str, seg_name_str, addr, s.annotation_for_rm_ea(DecodedRM(-1, addr), operand_size));
+    return std::format("mov       {}, {}{}", (s.opcode & 2) ? mem_str : reg_name, (s.opcode & 2) ? reg_name : mem_str, annotation);
   }
 }
 
@@ -1744,69 +1969,97 @@ void X86Emulator::exec_string_op_logic(uint8_t opcode) {
 
   uint8_t what = (opcode & 0x0E);
   switch (what) {
-    case 0x04: // movs
-      this->w_mem<LET>(this->regs.r_edi(), this->r_mem<LET>(this->regs.r_esi()));
+    case 0x04: { // movs
+      uint32_t esi_addr = this->get_segment_offset() + (this->overrides.address_size ? this->regs.r_si() : this->regs.r_esi());
+      uint32_t edi_addr = this->overrides.address_size ? this->regs.r_di() : this->regs.r_edi();
+      this->w_mem<LET>(edi_addr, this->r_mem<LET>(esi_addr));
       break;
-    case 0x06: // cmps
-      this->regs.set_flags_integer_subtract<T>(
-          this->r_mem<LET>(this->regs.r_esi()), this->r_mem<LET>(this->regs.r_edi()));
+    }
+    case 0x06: { // cmps
+      uint32_t esi_addr = this->get_segment_offset() + (this->overrides.address_size ? this->regs.r_si() : this->regs.r_esi());
+      uint32_t edi_addr = this->overrides.address_size ? this->regs.r_di() : this->regs.r_edi();
+      this->regs.set_flags_integer_subtract<T>(this->r_mem<LET>(esi_addr), this->r_mem<LET>(edi_addr));
       break;
-    case 0x0A: // stos
-      this->w_mem<LET>(this->regs.r_edi(), this->regs.r_eax());
+    }
+    case 0x0A: { // stos
+      uint32_t edi_addr = this->overrides.address_size ? this->regs.r_di() : this->regs.r_edi();
+      this->w_mem<LET>(edi_addr, this->regs.r_eax());
       esi_delta = 0;
       break;
+    }
     case 0x0C: { // lods
+      uint32_t esi_addr = this->get_segment_offset() + (this->overrides.address_size ? this->regs.r_si() : this->regs.r_esi());
       uint64_t mask = (1ULL << phosg::bits_for_type<T>)-1;
       uint64_t prev_eax = this->regs.r_eax();
-      uint64_t value = this->r_mem<LET>(this->regs.r_esi());
+      uint64_t value = this->r_mem<LET>(esi_addr);
       this->regs.w_eax((prev_eax & (~mask)) | (value & mask));
       edi_delta = 0;
       break;
     }
     case 0x0E: { // scas
+      uint32_t edi_addr = this->overrides.address_size ? this->regs.r_di() : this->regs.r_edi();
       uint64_t mask = (1ULL << phosg::bits_for_type<T>)-1;
       uint64_t eax = this->regs.r_eax();
-      uint64_t value = this->r_mem<LET>(this->regs.r_edi());
+      uint64_t value = this->r_mem<LET>(edi_addr);
       this->regs.set_flags_integer_subtract<T>(eax & mask, value & mask);
       esi_delta = 0;
       break;
     }
     default:
-      throw std::logic_error("unhandled string opcode");
+      throw std::logic_error("Unhandled string opcode");
   }
 
-  if (edi_delta) {
+  if (this->overrides.address_size) {
+    this->regs.w_di(this->regs.r_di() + edi_delta);
+    this->regs.w_si(this->regs.r_si() + esi_delta);
+  } else {
     this->regs.w_edi(this->regs.r_edi() + edi_delta);
-  }
-  if (esi_delta) {
     this->regs.w_esi(this->regs.r_esi() + esi_delta);
   }
 }
 
 template <typename T, typename LET>
 void X86Emulator::exec_rep_string_op_logic(uint8_t opcode) {
+  // If the count is zero already, do nothing
+  if ((this->overrides.address_size ? this->regs.r_cx() : this->regs.r_ecx()) == 0) {
+    return;
+  }
+
   if ((opcode & 0x06) == 6) { // cmps or scas
     bool expected_zf = this->overrides.repeat_z ? true : false;
-    // Note: We don't need to explicitly report the flags access here because exec_string_op_inner accesses DF and
-    // reports flags access there
-    for (;
-        this->regs.r_ecx() && this->regs.read_flag(Regs::ZF) == expected_zf;
-        this->regs.w_ecx(this->regs.r_ecx() - 1)) {
-      this->exec_string_op_logic<T, LET>(opcode);
+    this->regs.replace_flag(Regs::ZF, expected_zf);
+    if (this->overrides.address_size) {
+      for (;
+          this->regs.r_cx() && (this->regs.read_flag(Regs::ZF) == expected_zf);
+          this->regs.w_cx(this->regs.r_cx() - 1)) {
+        this->exec_string_op_logic<T, LET>(opcode);
+      }
+    } else {
+      for (;
+          this->regs.r_ecx() && (this->regs.read_flag(Regs::ZF) == expected_zf);
+          this->regs.w_ecx(this->regs.r_ecx() - 1)) {
+        this->exec_string_op_logic<T, LET>(opcode);
+      }
     }
   } else {
     if (this->overrides.repeat_nz) {
-      throw std::runtime_error("invalid repne prefix on string operation");
+      throw std::runtime_error("Invalid repne prefix on string operation");
     }
-    for (; this->regs.r_ecx(); this->regs.w_ecx(this->regs.r_ecx() - 1)) {
-      this->exec_string_op_logic<T, LET>(opcode);
+    if (this->overrides.address_size) {
+      for (; this->regs.r_cx(); this->regs.w_cx(this->regs.r_cx() - 1)) {
+        this->exec_string_op_logic<T, LET>(opcode);
+      }
+    } else {
+      for (; this->regs.r_ecx(); this->regs.w_ecx(this->regs.r_ecx() - 1)) {
+        this->exec_string_op_logic<T, LET>(opcode);
+      }
     }
   }
 }
 
 void X86Emulator::exec_A4_to_A7_AA_to_AF_string_ops(uint8_t opcode) {
   if (this->overrides.address_size) {
-    throw std::runtime_error("string op with overridden address size is not implemented");
+    throw std::runtime_error("String operation with overridden address size is not implemented");
   }
 
   if (!(opcode & 1)) {
@@ -1832,15 +2085,18 @@ void X86Emulator::exec_A4_to_A7_AA_to_AF_string_ops(uint8_t opcode) {
 
 std::string X86Emulator::dasm_A4_to_A7_AA_to_AF_string_ops(DisassemblyState& s) {
   if (s.overrides.address_size) {
-    return ".unknown  <<movs with overridden address size>> // unimplemented";
+    return ".unknown  <<string operation with overridden address size>> // unimplemented";
   }
-
-  const char* src_segment_name = s.overrides.overridden_segment_name();
-  if (!src_segment_name) {
-    src_segment_name = "ds";
+  if (s.overrides.lock) {
+    return ".invalid  <<string operation with lock prefix>>";
   }
 
   std::string ret;
+  const char* src_segment_name = s.overrides.overridden_segment_name();
+  if (src_segment_name) {
+    ret += std::format("{} ", src_segment_name);
+  }
+
   if ((s.opcode & 6) == 6) { // cmps or scas
     if (s.overrides.repeat_z) {
       ret += "repz ";
@@ -1881,13 +2137,25 @@ void X86Emulator::exec_A8_A9_test_eax_imm(uint8_t opcode) {
 std::string X86Emulator::dasm_A8_A9_test_eax_imm(DisassemblyState& s) {
   if (!(s.opcode & 1)) {
     s.imm_offsets.emplace(std::make_pair(s.r.where(), 1));
-    return std::format("test      al, 0x{:02X}", s.r.get_u8());
+    if (s.overrides.lock) {
+      return std::format(".invalid  <<test al, 0x{:08X} with lock prefix>>", s.r.get_u8());
+    } else {
+      return std::format("test      al, 0x{:08X}", s.r.get_u8());
+    }
   } else if (s.overrides.operand_size) {
     s.imm_offsets.emplace(std::make_pair(s.r.where(), 2));
-    return std::format("test      ax, 0x{:04X}", s.r.get_u16l());
+    if (s.overrides.lock) {
+      return std::format(".invalid  <<test ax, 0x{:08X} with lock prefix>>", s.r.get_u16l());
+    } else {
+      return std::format("test      ax, 0x{:08X}", s.r.get_u16l());
+    }
   } else {
     s.imm_offsets.emplace(std::make_pair(s.r.where(), 4));
-    return std::format("test      eax, 0x{:08X}", s.r.get_u32l());
+    if (s.overrides.lock) {
+      return std::format(".invalid  <<test eax, 0x{:08X} with lock prefix>>", s.r.get_u32l());
+    } else {
+      return std::format("test      eax, 0x{:08X}", s.r.get_u32l());
+    }
   }
 }
 
@@ -1903,15 +2171,29 @@ void X86Emulator::exec_B0_to_BF_mov_imm(uint8_t opcode) {
 }
 
 std::string X86Emulator::dasm_B0_to_BF_mov_imm(DisassemblyState& s) {
+  const char* reg_name;
+  uint32_t value;
+  uint8_t hex_places;
   if (!(s.opcode & 8)) {
     s.imm_offsets.emplace(std::make_pair(s.r.where(), 1));
-    return std::format("mov       {}, 0x{:02X}", name_for_reg(s.opcode & 7, 8), s.r.get_u8());
+    reg_name = name_for_reg(s.opcode & 7, 8);
+    value = s.r.get_u8();
+    hex_places = 2;
   } else if (s.overrides.operand_size) {
     s.imm_offsets.emplace(std::make_pair(s.r.where(), 2));
-    return std::format("mov       {}, 0x{:04X}", name_for_reg(s.opcode & 7, 16), s.r.get_u16l());
+    reg_name = name_for_reg(s.opcode & 7, 16);
+    value = s.r.get_u16l();
+    hex_places = 4;
   } else {
     s.imm_offsets.emplace(std::make_pair(s.r.where(), 4));
-    return std::format("mov       {}, 0x{:08X}", name_for_reg(s.opcode & 7, 32), s.r.get_u32l());
+    reg_name = name_for_reg(s.opcode & 7, 32);
+    value = s.r.get_u32l();
+    hex_places = 8;
+  }
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<mov {}, 0x{:0{}X} with lock prefix>>", reg_name, value, hex_places);
+  } else {
+    return std::format("mov       {}, 0x{:0{}X}", reg_name, value, hex_places);
   }
 }
 
@@ -2045,15 +2327,20 @@ std::string X86Emulator::dasm_C0_C1_bit_shifts(DisassemblyState& s) {
   auto rm = X86Emulator::fetch_and_decode_rm(s);
   s.imm_offsets.emplace(std::make_pair(s.r.where(), 1));
   uint8_t distance = s.r.get_u8();
-  return std::format("{:<10}{}, 0x{:02X}",
-      bit_shift_opcode_names[rm.non_ea_reg], s.rm_ea_str(rm, s.standard_operand_size(), 0), distance);
+  const char* op_name = bit_shift_opcode_names[rm.non_ea_reg];
+  auto rm_ea_str = s.rm_ea_str(rm, s.standard_operand_size(), 0);
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<{} {}, {} with lock prefix>>", op_name, rm_ea_str, distance);
+  } else {
+    return std::format("{:<10}{}, {}", op_name, rm_ea_str, distance);
+  }
 }
 
 void X86Emulator::exec_C2_C3_CA_CB_ret(uint8_t opcode) {
   if (opcode & 8) {
-    throw std::runtime_error("far return is not implemented");
+    throw std::runtime_error("Far return is not implemented");
   }
-  uint32_t new_eip = this->pop<phosg::le_uint32_t>();
+  uint32_t new_eip = this->overrides.operand_size ? this->pop<phosg::le_uint16_t>() : this->pop<phosg::le_uint32_t>();
   if (!(opcode & 1)) {
     this->regs.w_esp(this->regs.r_esp() + this->fetch_instruction_word());
   }
@@ -2061,19 +2348,29 @@ void X86Emulator::exec_C2_C3_CA_CB_ret(uint8_t opcode) {
 }
 
 std::string X86Emulator::dasm_C2_C3_CA_CB_ret(DisassemblyState& s) {
-  char far_ch = (s.opcode & 8) ? 'f' : ' ';
+  if (s.overrides.lock) {
+    return ".invalid  <<ret/retw/retf with lock prefix>>";
+  }
+  std::string op_name = "ret";
+  if (s.opcode & 8) {
+    op_name += "f";
+  }
+  if (s.overrides.operand_size) {
+    op_name += "w";
+  }
+  auto annotation = s.annotation_for_rm_ea(DecodedRM(4, 0), 32);
   if (s.opcode & 1) {
-    return std::format("ret{}      ", far_ch) + s.annotation_for_rm_ea(DecodedRM(4, 0), 32);
+    return annotation.empty() ? op_name : std::format("{:<9}{}", op_name, annotation);
   } else {
     s.imm_offsets.emplace(std::make_pair(s.r.where(), 2));
-    return std::format("ret{}      0x{:04X}", far_ch, s.r.get_u16l()) + s.annotation_for_rm_ea(DecodedRM(4, 0), 32);
+    return std::format("{:<10}0x{:04X}{}", op_name, s.r.get_u16l(), s.annotation_for_rm_ea(DecodedRM(4, 0), 32));
   }
 }
 
 void X86Emulator::exec_C6_C7_mov_rm_imm(uint8_t opcode) {
   auto rm = this->fetch_and_decode_rm();
   if (rm.non_ea_reg != 0) {
-    throw std::runtime_error("invalid mov r/m, imm with non_ea_reg != 0");
+    throw std::runtime_error("Invalid mov r/m, imm with non_ea_reg != 0");
   }
 
   if (!(opcode & 1)) {
@@ -2092,17 +2389,21 @@ std::string X86Emulator::dasm_C6_C7_mov_rm_imm(DisassemblyState& s) {
   }
   uint8_t operand_size = s.standard_operand_size();
   s.imm_offsets.emplace(std::make_pair(s.r.where(), operand_size / 8));
+  auto rm_ea_str = s.rm_ea_str(rm, operand_size, 0);
+  std::string imm_str;
   if (operand_size == 8) {
-    return std::format(
-        "mov       {}, {}", s.rm_ea_str(rm, operand_size, 0), phosg::hex<uint8_t>(get_operand(s.r, operand_size)));
+    imm_str = phosg::hex<uint8_t>(get_operand(s.r, operand_size));
   } else if (operand_size == 16) {
-    return std::format(
-        "mov       {}, {}", s.rm_ea_str(rm, operand_size, 0), phosg::hex<uint16_t>(get_operand(s.r, operand_size)));
+    imm_str = phosg::hex<uint16_t>(get_operand(s.r, operand_size));
   } else if (operand_size == 32) {
-    return std::format(
-        "mov       {}, {}", s.rm_ea_str(rm, operand_size, 0), phosg::hex<uint32_t>(get_operand(s.r, operand_size)));
+    imm_str = phosg::hex<uint32_t>(get_operand(s.r, operand_size));
   } else {
-    throw std::logic_error("invalid operand size");
+    throw std::logic_error("Invalid operand size");
+  }
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<mov {}, {} with lock prefix>>", rm_ea_str, imm_str);
+  } else {
+    return std::format("mov       {}, {}", rm_ea_str, imm_str);
   }
 }
 
@@ -2110,7 +2411,7 @@ void X86Emulator::exec_C8_enter(uint8_t) {
   uint16_t size = this->fetch_instruction_word();
   uint8_t nest_level = this->fetch_instruction_byte();
   // TODO: Be unlazy and write this opcode
-  throw std::runtime_error(std::format("unimplemented opcode: enter 0x{:04X} 0x{:02X}", size, nest_level));
+  throw std::runtime_error(std::format("Unimplemented opcode: enter 0x{:04X} 0x{:02X}", size, nest_level));
 }
 
 std::string X86Emulator::dasm_C8_enter(DisassemblyState& s) {
@@ -2118,17 +2419,31 @@ std::string X86Emulator::dasm_C8_enter(DisassemblyState& s) {
   uint16_t size = s.r.get_u16l();
   s.imm_offsets.emplace(std::make_pair(s.r.where(), 1));
   uint8_t nest_level = s.r.get_u8();
-  return std::format("enter     0x{:04X}, 0x{:02X}", size, nest_level);
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<enter 0x{:04X}, 0x{:02X} with lock prefix>>", size, nest_level);
+  } else {
+    return std::format("enter{:c}    0x{:04X}, 0x{:02X}", s.overrides.operand_size ? 'w' : ' ', size, nest_level);
+  }
 }
 
 void X86Emulator::exec_C9_leave(uint8_t) {
   this->regs.w_esp(this->regs.r_ebp());
-  this->regs.w_ebp(this->overrides.operand_size ? this->pop<phosg::le_uint16_t>() : this->pop<phosg::le_uint32_t>());
+  if (this->overrides.operand_size) {
+    this->regs.w_bp(this->pop<phosg::le_uint16_t>());
+  } else {
+    this->regs.w_ebp(this->pop<phosg::le_uint32_t>());
+  }
 }
 
-std::string X86Emulator::dasm_C9_leave(DisassemblyState&) {
+std::string X86Emulator::dasm_C9_leave(DisassemblyState& s) {
   // TODO: Add annotations for ESP reads here
-  return "leave";
+  if (s.overrides.lock) {
+    return ".invalid  <<leave with lock prefix>>";
+  } else if (s.overrides.operand_size) {
+    return "leavew";
+  } else {
+    return "leave";
+  }
 }
 
 void X86Emulator::exec_CC_CD_int(uint8_t opcode) {
@@ -2142,16 +2457,12 @@ void X86Emulator::exec_CC_CD_int(uint8_t opcode) {
 
 std::string X86Emulator::dasm_CC_CD_int(DisassemblyState& s) {
   if (!(s.opcode & 1)) {
-    return "int       0x03";
+    return s.overrides.lock ? ".invalid  <<int 0x03 with lock prefix>>" : "int       0x03";
   } else {
     uint8_t int_num = s.r.get_u8();
-    if (int_num == 3) {
-      // The manual says that this form has some behavior differences from opcode CC; these differences don't seem
-      // relevant for this emulator's purposes though
-      return "int       0x03";
-    } else {
-      return std::format("int       0x{:02X}", int_num);
-    }
+    return s.overrides.lock
+        ? std::format(".invalid  <<int 0x{:02X} with lock prefix>>", int_num)
+        : std::format("int       0x{:02X}", int_num);
   }
 }
 
@@ -2159,16 +2470,16 @@ void X86Emulator::exec_CE_into(uint8_t) {
   throw std::runtime_error("into opcode is not implemented");
 }
 
-std::string X86Emulator::dasm_CE_into(DisassemblyState&) {
-  return "into";
+std::string X86Emulator::dasm_CE_into(DisassemblyState& s) {
+  return s.overrides.lock ? ".invalid  <<into with lock prefix>>" : "into";
 }
 
 void X86Emulator::exec_CF_iret(uint8_t) {
   throw std::runtime_error("iret opcode is not implemented");
 }
 
-std::string X86Emulator::dasm_CF_iret(DisassemblyState&) {
-  return "iret";
+std::string X86Emulator::dasm_CF_iret(DisassemblyState& s) {
+  return s.overrides.lock ? ".invalid  <<iret with lock prefix>>" : "iret";
 }
 
 void X86Emulator::exec_D0_to_D3_bit_shifts(uint8_t opcode) {
@@ -2186,14 +2497,21 @@ void X86Emulator::exec_D0_to_D3_bit_shifts(uint8_t opcode) {
 
 std::string X86Emulator::dasm_D0_to_D3_bit_shifts(DisassemblyState& s) {
   auto rm = X86Emulator::fetch_and_decode_rm(s);
-  return std::format("{:<10}{}, {}",
-      bit_shift_opcode_names[rm.non_ea_reg],
-      s.rm_ea_str(rm, s.standard_operand_size(), 0),
-      ((s.opcode & 2) ? "cl" : "1"));
+  const char* op_name = bit_shift_opcode_names[rm.non_ea_reg];
+  auto rm_ea_str = s.rm_ea_str(rm, s.standard_operand_size(), 0);
+  const char* dist_str = ((s.opcode & 2) ? "cl" : "1");
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<{} {}, {} with lock prefix>>", op_name, rm_ea_str, dist_str);
+  } else {
+    return std::format("{:<10}{}, {}", op_name, rm_ea_str, dist_str);
+  }
 }
 
 void X86Emulator::exec_D4_amx_aam(uint8_t) {
   uint8_t base = this->fetch_instruction_byte();
+  if (base == 0) {
+    throw std::runtime_error("Division by zero in amx/aam");
+  }
   this->regs.w_ah(this->regs.r_al() / base);
   this->regs.w_al(this->regs.r_al() % base);
   this->regs.set_flags_integer_result<uint8_t>(this->regs.r_al());
@@ -2202,9 +2520,11 @@ void X86Emulator::exec_D4_amx_aam(uint8_t) {
 std::string X86Emulator::dasm_D4_amx_aam(DisassemblyState& s) {
   uint8_t base = s.r.get_u8();
   if (base == 10) {
-    return "aam";
+    return s.overrides.lock ? ".invalid  <<aam with lock prefix>>" : "aam";
   } else {
-    return std::format("amx       0x{:02X} // unofficial mnemonic (aam with non-10 base)", base);
+    return s.overrides.lock
+        ? std::format(".invalid  <<amx {} with lock prefix>>", base)
+        : std::format("amx       {} // unofficial mnemonic (aam with non-10 base)", base);
   }
 }
 
@@ -2218,37 +2538,39 @@ void X86Emulator::exec_D5_adx_aad(uint8_t) {
 std::string X86Emulator::dasm_D5_adx_aad(DisassemblyState& s) {
   uint8_t base = s.r.get_u8();
   if (base == 10) {
-    return "aad";
+    return s.overrides.lock ? ".invalid  <<aad with lock prefix>>" : "aad";
   } else {
-    return std::format("adx       0x{:02X} // unofficial mnemonic (aad with non-10 base)", base);
+    return s.overrides.lock
+        ? std::format(".invalid  <<adx {} with lock prefix>>", base)
+        : std::format("adx       {} // unofficial mnemonic (aad with non-10 base)", base);
   }
 }
 
 void X86Emulator::exec_D8_DC_float_basic_math(uint8_t) {
-  throw std::runtime_error("floating-point opcodes are not implemented");
+  throw std::runtime_error("Floating-point opcodes are not implemented");
 }
 
 std::string X86Emulator::dasm_D8_DC_float_basic_math(DisassemblyState& s) {
   bool is_DC = (s.opcode == 0xDC);
   auto rm = X86Emulator::fetch_and_decode_rm(s);
 
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<D8/DC {} with lock prefix>>", s.rm_ea_str(rm, 64, RMF::EA_ST | RMF::SUPPRESS_OPERAND_SIZE));
+  }
+
   switch (rm.non_ea_reg) {
     case 0:
     case 1:
       if (!is_DC || rm.has_mem_ref()) {
-        uint8_t operand_size = is_DC ? 64 : 32;
-        return std::format("{:<10}st, {}",
-            (rm.non_ea_reg == 1 ? "fmul" : "fadd"), s.rm_ea_str(rm, operand_size, RMF::EA_ST));
+        return std::format("{:<10}st0, {}",
+            (rm.non_ea_reg == 1 ? "fmul" : "fadd"), s.rm_ea_str(rm, is_DC ? 64 : 32, RMF::EA_ST));
       } else {
-        return std::format("{:<10}{}, st",
-            (rm.non_ea_reg == 1 ? "fmul" : "fadd"), s.rm_ea_str(rm, 80, RMF::EA_ST));
+        return std::format("{:<10}{}, st0", (rm.non_ea_reg == 1 ? "fmul" : "fadd"), s.rm_ea_str(rm, 80, RMF::EA_ST));
       }
     case 2:
-    case 3: {
-      uint8_t operand_size = is_DC ? 64 : 32;
-      return std::format("{:<10}st, {}",
-          (rm.non_ea_reg == 3 ? "fcomp" : "fcom"), s.rm_ea_str(rm, operand_size, RMF::EA_ST));
-    }
+    case 3:
+      return std::format("{:<10}st0, {}",
+          (rm.non_ea_reg == 3 ? "fcomp" : "fcom"), s.rm_ea_str(rm, is_DC ? 64 : 32, RMF::EA_ST));
     case 4:
     case 5:
     case 6:
@@ -2256,106 +2578,117 @@ std::string X86Emulator::dasm_D8_DC_float_basic_math(DisassemblyState& s) {
       bool is_r = (rm.has_mem_ref() ? 0 : is_DC) ^ (rm.non_ea_reg & 1);
       std::string name = std::format("f{}{}", ((rm.non_ea_reg & 2) ? "div" : "sub"), (is_r ? 'r' : ' '));
       if (!is_DC || rm.has_mem_ref()) {
-        uint8_t operand_size = is_DC ? 64 : 32;
-        return std::format("{:<10}st, {}", name, s.rm_ea_str(rm, operand_size, RMF::EA_ST));
+        return std::format("{:<10}st0, {}", name, s.rm_ea_str(rm, is_DC ? 64 : 32, RMF::EA_ST));
       } else {
-        return std::format("{:<10}{}, st", name, s.rm_ea_str(rm, 80, RMF::EA_ST));
+        return std::format("{:<10}{}, st0", name, s.rm_ea_str(rm, 80, RMF::EA_ST));
       }
     }
     default:
-      throw std::logic_error("invalid subopcode number");
+      throw std::logic_error("Invalid subopcode number");
   }
 }
 
 void X86Emulator::exec_D9_DD_float_moves_and_analytical_math(uint8_t) {
-  throw std::runtime_error("floating-point opcodes are not implemented");
+  throw std::runtime_error("Floating-point opcodes are not implemented");
 }
 
 std::string X86Emulator::dasm_D9_DD_float_moves_and_analytical_math(DisassemblyState& s) {
   bool is_DD = (s.opcode == 0xDD);
   auto rm = X86Emulator::fetch_and_decode_rm(s);
 
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<DD {} with lock prefix>>", s.rm_ea_str(rm, 64, RMF::EA_ST | RMF::SUPPRESS_OPERAND_SIZE));
+  }
+
   switch (rm.non_ea_reg) {
-    case 0: {
+    case 0:
       if (!is_DD || rm.has_mem_ref()) {
         uint8_t operand_size = is_DD ? 64 : 32;
-        return "fld       st, " + s.rm_ea_str(rm, operand_size, RMF::EA_ST);
+        return "fld       st0, " + s.rm_ea_str(rm, operand_size, RMF::EA_ST);
       } else {
         return "ffree     " + s.rm_ea_str(rm, 80, RMF::EA_ST);
       }
-    }
-    case 1: {
+    case 1:
       if (!rm.has_mem_ref()) {
-        return "fxch      st, " + s.rm_ea_str(rm, 80, RMF::EA_ST);
+        return "fxch      st0, " + s.rm_ea_str(rm, 80, RMF::EA_ST);
+      } else if (is_DD) {
+        return "fisttp    " + s.rm_ea_str(rm, 64, 0) + ", st0";
       } else {
-        return "fisttp    " + s.rm_ea_str(rm, 64, 0) + ", st";
+        return ".invalid  <<D9/1>>";
       }
-    }
-    case 2: {
-      if (!is_DD || rm.has_mem_ref()) {
-        return "fst       " + s.rm_ea_str(rm, (is_DD ? 64 : 32), RMF::EA_ST) + ", st";
+    case 2:
+      if (rm.has_mem_ref()) {
+        return "fst       " + s.rm_ea_str(rm, (is_DD ? 64 : 32), RMF::EA_ST) + ", st0";
+      } else if (!is_DD) {
+        if (rm.ea_reg != 0) {
+          return ".invalid  <<fst with non-st0 as dest arg>>";
+        } else {
+          return "fnop";
+        }
       } else if (rm.ea_reg != 0) {
-        return "fst       st, " + s.rm_ea_str(rm, 80, RMF::EA_ST);
+        return "fst       " + s.rm_ea_str(rm, 80, RMF::EA_ST) + ", st0";
       } else {
         return "fnop";
       }
-    }
-    case 3: {
-      if (!is_DD || rm.has_mem_ref()) {
-        return "fstp      " + s.rm_ea_str(rm, (is_DD ? 64 : 32), RMF::EA_ST) + ", st";
+    case 3:
+      if (rm.has_mem_ref()) {
+        return "fstp      " + s.rm_ea_str(rm, (is_DD ? 64 : 32), RMF::EA_ST) + ", st0";
+      } else if (!is_DD) {
+        if (rm.ea_reg != 0) {
+          return ".invalid  <<fstp with non-st0 as dest arg>>";
+        } else {
+          return "fstp      st0, st0";
+        }
       } else {
-        return "fstp      st, " + s.rm_ea_str(rm, 80, RMF::EA_ST);
+        return "fstp      " + s.rm_ea_str(rm, 80, RMF::EA_ST) + ", st0";
       }
-    }
-    case 4: {
+    case 4:
       if (is_DD) {
         if (rm.has_mem_ref()) {
           return "frstor    " + s.rm_ea_str(rm, 0, RMF::SUPPRESS_OPERAND_SIZE);
         } else {
-          return "fucom     st, " + s.rm_ea_str(rm, 0, RMF::EA_ST);
+          return "fucom     st0, " + s.rm_ea_str(rm, 0, RMF::EA_ST);
         }
       } else {
         if (rm.has_mem_ref()) {
           return "fldenv    " + s.rm_ea_str(rm, 0, RMF::SUPPRESS_OPERAND_SIZE);
         } else if (rm.ea_reg == 0) {
-          return "fchs      st";
+          return "fchs      st0";
         } else if (rm.ea_reg == 1) {
-          return "fabs      st";
+          return "fabs      st0";
         } else if (rm.ea_reg == 4) {
-          return "ftst      st";
+          return "ftst      st0";
         } else if (rm.ea_reg == 5) {
-          return "fxam      st";
+          return "fxam      st0";
         } else {
           return ".invalid  <<fldenv meta variants>>";
         }
       }
-    }
-    case 5: {
+    case 5:
       if (is_DD) {
         if (rm.has_mem_ref()) {
           return ".invalid  <<fucomp with memory reference>>";
         } else {
-          return "fucomp    st, " + s.rm_ea_str(rm, 0, RMF::EA_ST);
+          return "fucomp    st0, " + s.rm_ea_str(rm, 0, RMF::EA_ST);
         }
       } else {
         if (rm.has_mem_ref()) {
           return "fldcw     " + s.rm_ea_str(rm, 16, 0);
         } else {
           static const char* names[8] = {
-              "fld1      st",
-              "fldl2t    st",
-              "fldl2e    st",
-              "fldpi     st",
-              "fldlg2    st",
-              "fldln2    st",
-              "fldz      st",
+              "fld1      st0",
+              "fldl2t    st0",
+              "fldl2e    st0",
+              "fldpi     st0",
+              "fldlg2    st0",
+              "fldln2    st0",
+              "fldz      st0",
               ".invalid  <<load float constant>>",
           };
           return names[rm.ea_reg];
         }
       }
-    }
-    case 6: {
+    case 6:
       if (is_DD) {
         if (rm.has_mem_ref()) {
           return "fnsave    " + s.rm_ea_str(rm, 0, RMF::SUPPRESS_OPERAND_SIZE);
@@ -2367,20 +2700,19 @@ std::string X86Emulator::dasm_D9_DD_float_moves_and_analytical_math(DisassemblyS
           return "fnstenv   " + s.rm_ea_str(rm, 0, RMF::SUPPRESS_OPERAND_SIZE);
         } else {
           static const char* names[8] = {
-              "f2xm1     st",
-              "fyl2x     st1, st",
-              "fptan     st",
-              "fpatan    st1, st",
-              "fxtract   st",
-              "fprem1    st1, st",
+              "f2xm1     st0",
+              "fyl2x     st1, st0",
+              "fptan     st0",
+              "fpatan    st1, st0",
+              "fxtract   st0",
+              "fprem1    st0, st1",
               "fdecstp",
               "fincstp",
           };
           return names[rm.ea_reg];
         }
       }
-    }
-    case 7: {
+    case 7:
       if (is_DD) {
         if (rm.has_mem_ref()) {
           return "fnstsw    " + s.rm_ea_str(rm, 16, 0);
@@ -2392,62 +2724,65 @@ std::string X86Emulator::dasm_D9_DD_float_moves_and_analytical_math(DisassemblyS
           return "fnstcw    " + s.rm_ea_str(rm, 16, 0);
         } else {
           static const char* names[8] = {
-              "fprem     st, st1",
-              "fyl2xp1   st1, st",
-              "fsqrt     st",
-              "fsincos   st",
-              "frndint   st",
-              "fscale    st, st1",
-              "fsin      st",
-              "fcos      st",
+              "fprem     st0, st1",
+              "fyl2xp1   st1, st0",
+              "fsqrt     st0",
+              "fsincos   st0",
+              "frndint   st0",
+              "fscale    st0, st1",
+              "fsin      st0",
+              "fcos      st0",
           };
           return names[rm.ea_reg];
         }
       }
-    }
     default:
-      throw std::logic_error("invalid subopcode number");
+      throw std::logic_error("Invalid subopcode number");
   }
 }
 
 void X86Emulator::exec_DA_DB_float_cmov_and_int_math(uint8_t) {
-  throw std::runtime_error("floating-point opcodes are not implemented");
+  throw std::runtime_error("Floating-point opcodes are not implemented");
 }
 
 std::string X86Emulator::dasm_DA_DB_float_cmov_and_int_math(DisassemblyState& s) {
   bool is_DB = (s.opcode & 1);
   auto rm = X86Emulator::fetch_and_decode_rm(s);
 
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<DA/DB {} with lock prefix>>", s.rm_ea_str(rm, 64, RMF::EA_ST | RMF::SUPPRESS_OPERAND_SIZE));
+  }
+
   switch (rm.non_ea_reg) {
     case 0:
       if (rm.has_mem_ref()) {
-        return std::string(is_DB ? "fild      " : "fiadd     ") + "st, " + s.rm_ea_str(rm, 32, 0);
+        return std::string(is_DB ? "fild      " : "fiadd     ") + "st0, " + s.rm_ea_str(rm, 32, 0);
       } else {
-        return std::string(is_DB ? "fcmovnb   " : "fcmovb    ") + "st, " + s.rm_ea_str(rm, 32, RMF::EA_ST);
+        return std::string(is_DB ? "fcmovnb   " : "fcmovb    ") + "st0, " + s.rm_ea_str(rm, 32, RMF::EA_ST);
       }
     case 1:
       if (rm.has_mem_ref()) {
         if (is_DB) {
-          return "fisttp    " + s.rm_ea_str(rm, 32, 0) + ", st";
+          return "fisttp    " + s.rm_ea_str(rm, 32, 0) + ", st0";
         } else {
-          return "fimul     st, " + s.rm_ea_str(rm, 32, 0);
+          return "fimul     st0, " + s.rm_ea_str(rm, 32, 0);
         }
       } else {
-        return std::string(is_DB ? "fcmovne   " : "fcmove    ") + "st, " + s.rm_ea_str(rm, 32, RMF::EA_ST);
+        return std::string(is_DB ? "fcmovne   " : "fcmove    ") + "st0, " + s.rm_ea_str(rm, 32, RMF::EA_ST);
       }
     case 2:
     case 3: {
       bool is_3 = (rm.non_ea_reg & 1);
       if (rm.has_mem_ref()) {
         if (is_DB) {
-          return (is_3 ? "fistp     " : "fist      ") + s.rm_ea_str(rm, 32, 0) + ", st";
+          return (is_3 ? "fistp     " : "fist      ") + s.rm_ea_str(rm, 32, 0) + ", st0";
         } else {
-          return (is_3 ? "ficomp    st, " : "ficom     st, ") + s.rm_ea_str(rm, 32, 0);
+          return (is_3 ? "ficomp    st0, " : "ficom     st0, ") + s.rm_ea_str(rm, 32, 0);
         }
       } else {
         const char* name = is_3
-            ? (is_DB ? "fcmovnu   st, " : "fcmovu    st, ")
-            : (is_DB ? "fcmovnbe  st, " : "fcmovbe   st, ");
+            ? (is_DB ? "fcmovnu   st0, " : "fcmovu    st0, ")
+            : (is_DB ? "fcmovnbe  st0, " : "fcmovbe   st0, ");
         return name + s.rm_ea_str(rm, 32, RMF::EA_ST);
       }
     }
@@ -2456,7 +2791,7 @@ std::string X86Emulator::dasm_DA_DB_float_cmov_and_int_math(DisassemblyState& s)
       bool is_5 = (rm.non_ea_reg & 1);
       if (is_DB) {
         if (is_5) {
-          return (rm.has_mem_ref() ? "fld       st, " : "fucomi    st, ") + s.rm_ea_str(rm, 80, RMF::EA_ST);
+          return (rm.has_mem_ref() ? "fld       st0, " : "fucomi    st0, ") + s.rm_ea_str(rm, 80, RMF::EA_ST);
         } else if (rm.has_mem_ref()) {
           return ".invalid  <<fneni variant with memory reference>>";
         } else {
@@ -2474,9 +2809,9 @@ std::string X86Emulator::dasm_DA_DB_float_cmov_and_int_math(DisassemblyState& s)
         }
       } else {
         if (rm.has_mem_ref()) {
-          return (is_5 ? "fsubr     st, " : "fsub      st, ") + s.rm_ea_str(rm, 32, 0);
-        } else if (rm.ea_reg == 1) {
-          return "fucompp   st, st1";
+          return (is_5 ? "fisubr    st0, " : "fisub     st0, ") + s.rm_ea_str(rm, 32, 0);
+        } else if (rm.ea_reg == 1 && rm.non_ea_reg == 5 && !rm.has_mem_ref()) { // r/m byte == E9
+          return "fucompp   st0, st1";
         } else {
           return ".invalid  <<fsubr/fucompp variant>>";
         }
@@ -2490,52 +2825,56 @@ std::string X86Emulator::dasm_DA_DB_float_cmov_and_int_math(DisassemblyState& s)
           if (!rm.has_mem_ref()) {
             return ".invalid  <<fstp with register reference>>";
           } else {
-            return "fstp      " + s.rm_ea_str(rm, 80, 0) + ", st";
+            return "fstp      " + s.rm_ea_str(rm, 80, 0) + ", st0";
           }
         } else {
           if (rm.has_mem_ref()) {
             return ".invalid  <<fcomi with memory reference>>";
           } else {
-            return "fcomi     st, " + s.rm_ea_str(rm, 80, RMF::EA_ST);
+            return "fcomi     st0, " + s.rm_ea_str(rm, 80, RMF::EA_ST);
           }
         }
       } else {
         if (!rm.has_mem_ref()) {
           return ".invalid  <<fidiv/fidivr with register reference>>";
         } else {
-          return (is_7 ? "fidivr    st, " : "fidiv     st, ") + s.rm_ea_str(rm, 32, 0);
+          return (is_7 ? "fidivr    st0, " : "fidiv     st0, ") + s.rm_ea_str(rm, 32, 0);
         }
       }
     }
     default:
-      throw std::logic_error("invalid subopcode number");
+      throw std::logic_error("Invalid subopcode number");
   }
 }
 
 void X86Emulator::exec_DE_float_misc1(uint8_t) {
-  throw std::runtime_error("floating-point opcodes are not implemented");
+  throw std::runtime_error("Floating-point opcodes are not implemented");
 }
 
 std::string X86Emulator::dasm_DE_float_misc1(DisassemblyState& s) {
   auto rm = X86Emulator::fetch_and_decode_rm(s);
+
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<DE {} with lock prefix>>", s.rm_ea_str(rm, 64, RMF::EA_ST | RMF::SUPPRESS_OPERAND_SIZE));
+  }
 
   switch (rm.non_ea_reg) {
     case 0:
     case 1: {
       std::string op = (rm.non_ea_reg & 1) ? "mul" : "add";
       if (rm.has_mem_ref()) {
-        return "fi" + op + "     st, " + s.rm_ea_str(rm, 16, 0);
+        return "fi" + op + "     st0, " + s.rm_ea_str(rm, 16, 0);
       } else {
-        return "f" + op + "p     " + s.rm_ea_str(rm, 16, RMF::EA_ST) + ", st";
+        return "f" + op + "p     " + s.rm_ea_str(rm, 16, RMF::EA_ST) + ", st0";
       }
     }
     case 2:
     case 3: {
       if (rm.has_mem_ref()) {
         std::string op = (rm.non_ea_reg & 1) ? "p" : " ";
-        return "ficom" + op + "    st, " + s.rm_ea_str(rm, 16, 0);
+        return "ficom" + op + "    st0, " + s.rm_ea_str(rm, 16, 0);
       } else if ((rm.non_ea_reg == 3) && (rm.ea_reg == 1)) {
-        return "fcompp    st, st1";
+        return "fcompp    st0, st1";
       } else {
         return ".invalid  <<ficom/fcompp variant>>";
       }
@@ -2545,47 +2884,51 @@ std::string X86Emulator::dasm_DE_float_misc1(DisassemblyState& s) {
     case 6:
     case 7:
       if (rm.has_mem_ref()) {
-        static const char* names[4] = {"fisub     st, ", "fisubr    st, ", "fidiv     st, ", "fidivr    st, "};
+        static const char* names[4] = {"fisub     st0, ", "fisubr    st0, ", "fidiv     st0, ", "fidivr    st0, "};
         return names[rm.non_ea_reg - 4] + s.rm_ea_str(rm, 16, 0);
       } else {
         static const char* names[4] = {"fsubrp    ", "fsubp     ", "fdivrp    ", "fdivp     "};
-        return names[rm.non_ea_reg - 4] + s.rm_ea_str(rm, 16, RMF::EA_ST) + ", st";
+        return names[rm.non_ea_reg - 4] + s.rm_ea_str(rm, 16, RMF::EA_ST) + ", st0";
       }
     default:
-      throw std::logic_error("invalid subopcode number");
+      throw std::logic_error("Invalid subopcode number");
   }
 }
 
 void X86Emulator::exec_DF_float_misc2(uint8_t) {
-  throw std::runtime_error("floating-point opcodes are not implemented");
+  throw std::runtime_error("Floating-point opcodes are not implemented");
 }
 
 std::string X86Emulator::dasm_DF_float_misc2(DisassemblyState& s) {
   auto rm = X86Emulator::fetch_and_decode_rm(s);
 
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<DF {} with lock prefix>>", s.rm_ea_str(rm, 64, RMF::EA_ST | RMF::SUPPRESS_OPERAND_SIZE));
+  }
+
   switch (rm.non_ea_reg) {
     case 0:
       if (rm.has_mem_ref()) {
-        return "fild      st, " + s.rm_ea_str(rm, 16, 0);
+        return "fild      st0, " + s.rm_ea_str(rm, 16, 0);
       } else {
         return "ffreep    " + s.rm_ea_str(rm, 0, RMF::EA_ST);
       }
     case 1:
       if (rm.has_mem_ref()) {
-        return "fisttp    " + s.rm_ea_str(rm, 16, 0) + ", st";
+        return "fisttp    " + s.rm_ea_str(rm, 16, 0) + ", st0";
       } else {
-        return "fxch7     st, " + s.rm_ea_str(rm, 0, RMF::EA_ST);
+        return "fxch7     st0, " + s.rm_ea_str(rm, 0, RMF::EA_ST);
       }
     case 2:
     case 3:
       if (rm.has_mem_ref()) {
-        return ((rm.non_ea_reg & 1) ? "fistp     " : "fist      ") + s.rm_ea_str(rm, 16, 0) + ", st";
+        return ((rm.non_ea_reg & 1) ? "fistp     " : "fist      ") + s.rm_ea_str(rm, 16, 0) + ", st0";
       } else {
         return ".invalid  <<fist/fistp with register reference>>";
       }
     case 4:
       if (rm.has_mem_ref()) {
-        return "fbld      st, " + s.rm_ea_str(rm, 80, 0);
+        return "fbld      st0, " + s.rm_ea_str(rm, 80, 0);
       } else if (rm.ea_reg == 0) {
         return "fnstsw    ax";
       } else {
@@ -2593,104 +2936,199 @@ std::string X86Emulator::dasm_DF_float_misc2(DisassemblyState& s) {
       }
     case 5:
       if (rm.has_mem_ref()) {
-        return "fild      st, " + s.rm_ea_str(rm, 64, 0);
+        return "fild      st0, " + s.rm_ea_str(rm, 64, 0);
       } else {
-        return "fucomip   st, " + s.rm_ea_str(rm, 80, RMF::EA_ST);
+        return "fucomip   st0, " + s.rm_ea_str(rm, 80, RMF::EA_ST);
       }
     case 6:
       if (rm.has_mem_ref()) {
-        return "fbstp     " + s.rm_ea_str(rm, 80, 0) + ", st";
+        return "fbstp     " + s.rm_ea_str(rm, 80, 0) + ", st0";
       } else {
-        return "fcomip    st, " + s.rm_ea_str(rm, 80, RMF::EA_ST);
+        return "fcomip    st0, " + s.rm_ea_str(rm, 80, RMF::EA_ST);
       }
     case 7:
       if (rm.has_mem_ref()) {
-        return "fistp     " + s.rm_ea_str(rm, 64, 0) + ", st";
+        return "fistp     " + s.rm_ea_str(rm, 64, 0) + ", st0";
       } else {
         return ".invalid  <<fistp with register reference>>";
       }
     default:
-      throw std::logic_error("invalid subopcode number");
+      throw std::logic_error("Invalid subopcode number");
+  }
+}
+
+void X86Emulator::exec_E0_to_E3_jecx_loop_mnemonics(uint8_t) {
+  throw std::runtime_error("jecx/loop opcodes not implemented");
+}
+
+std::string X86Emulator::dasm_E0_to_E3_jecx_loop_mnemonics(DisassemblyState& s) {
+  static constexpr std::array<const char*, 4> op_names32ecx{"loopnz", "loopz", "loop", "jecxz"}; // No overrides
+  static constexpr std::array<const char*, 4> op_names32cx{"loopnzcx", "loopzcx", "loopcx", "jcxz"}; // Address override
+  static constexpr std::array<const char*, 4> op_names16ecx{"loopnz16", "loopz16", "loop16", "jecxz16"}; // Operand size override
+  static constexpr std::array<const char*, 4> op_names16cx{"loopnzcx16", "loopzcx16", "loopcx16", "jcxz16"}; // Both overrides
+  const char* op_name = s.overrides.address_size
+      ? (s.overrides.operand_size ? op_names16cx[s.opcode & 3] : op_names32cx[s.opcode & 3])
+      : (s.overrides.operand_size ? op_names16ecx[s.opcode & 3] : op_names32ecx[s.opcode & 3]);
+  s.imm_offsets.emplace(std::make_pair(s.r.where(), 1));
+  uint32_t offset = phosg::sign_extend<uint32_t, uint8_t>(s.r.get_u8());
+  uint32_t dest = s.start_address + s.r.where() + offset;
+  if (s.overrides.operand_size) {
+    dest &= 0x0000FFFF;
+  }
+  s.branch_refs[dest].branch_addrs.emplace(s.start_address + s.r.where() - 2 - s.overrides.prefix_bytes);
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<{} 0x{:08X} with lock prefix>>", op_name, dest);
+  } else if (s.overrides.segment != Segment::NONE) {
+    return std::format("{} {:<7}0x{:08X}{}",
+        s.overrides.overridden_segment_name(), op_name, dest, s.annotation_for_rm_ea(DecodedRM(-1, dest), -1));
+  } else {
+    return std::format("{:<10}0x{:08X}{}", op_name, dest, s.annotation_for_rm_ea(DecodedRM(-1, dest), -1));
   }
 }
 
 void X86Emulator::exec_E4_E5_EC_ED_in(uint8_t) {
-  throw std::runtime_error("port I/O not implemented");
+  throw std::runtime_error("Port I/O is not implemented");
 }
 
 std::string X86Emulator::dasm_E4_E5_EC_ED_in(DisassemblyState& s) {
   uint8_t operand_size = s.standard_operand_size();
   if (s.opcode & 8) {
-    return std::format("in        {}, dx", name_for_reg(0, operand_size));
+    if (s.overrides.lock) {
+      return std::format(".invalid  <<in {}, dx with lock prefix>>", name_for_reg(0, operand_size));
+    } else {
+      return std::format("in        {}, dx", name_for_reg(0, operand_size));
+    }
   } else {
     s.imm_offsets.emplace(std::make_pair(s.r.where(), 1));
-    return std::format("in        {}, 0x{:02X}", name_for_reg(0, operand_size), s.r.get_u8());
+    if (s.overrides.lock) {
+      return std::format(".invalid  <<in {}, 0x{:02X} with lock prefix>>", name_for_reg(0, operand_size), s.r.get_u8());
+    } else {
+      return std::format("in        {}, 0x{:02X}", name_for_reg(0, operand_size), s.r.get_u8());
+    }
   }
 }
 
 void X86Emulator::exec_E6_E7_EE_EF_out(uint8_t) {
-  throw std::runtime_error("port I/O not implemented");
+  throw std::runtime_error("Port I/O is not implemented");
 }
 
 std::string X86Emulator::dasm_E6_E7_EE_EF_out(DisassemblyState& s) {
   uint8_t operand_size = s.standard_operand_size();
   if (s.opcode & 8) {
-    return std::format("out       dx, {}", name_for_reg(0, operand_size));
+    if (s.overrides.lock) {
+      return std::format(".invalid  <<out dx, {} with lock prefix>>", name_for_reg(0, operand_size));
+    } else {
+      return std::format("out       dx, {}", name_for_reg(0, operand_size));
+    }
   } else {
     s.imm_offsets.emplace(std::make_pair(s.r.where(), 1));
-    return std::format("out       0x{:02X}, {}", s.r.get_u8(), name_for_reg(0, operand_size));
+    if (s.overrides.lock) {
+      return std::format(".invalid  <<out 0x{:02X}, {} with lock prefix>>", s.r.get_u8(), name_for_reg(0, operand_size));
+    } else {
+      return std::format("out       0x{:02X}, {}", s.r.get_u8(), name_for_reg(0, operand_size));
+    }
   }
 }
 
 void X86Emulator::exec_E8_E9_call_jmp(uint8_t opcode) {
-  uint32_t offset = this->overrides.operand_size
-      ? phosg::sign_extend<uint32_t, uint16_t>(this->fetch_instruction_word())
-      : this->fetch_instruction_dword();
+  uint32_t offset = this->overrides.operand_size ? this->fetch_instruction_word() : this->fetch_instruction_dword();
 
   if (!(opcode & 1)) {
-    this->push<phosg::le_uint32_t>(this->regs.eip);
+    if (this->overrides.operand_size) {
+      this->push<phosg::le_uint16_t>(this->regs.eip);
+    } else {
+      this->push<phosg::le_uint32_t>(this->regs.eip);
+    }
   }
-  this->regs.eip += offset;
+  if (this->overrides.operand_size) {
+    this->regs.eip = (this->regs.eip + offset) & 0xFFFF;
+  } else {
+    this->regs.eip += offset;
+  }
 }
 
 std::string X86Emulator::dasm_E8_E9_call_jmp(DisassemblyState& s) {
-  uint32_t src_addr = s.r.where() - 1;
+  uint32_t src_addr = s.start_address + s.r.where() - 1 - s.overrides.prefix_bytes;
   s.imm_offsets.emplace(std::make_pair(s.r.where(), s.overrides.operand_size ? 2 : 4));
   uint32_t offset = s.overrides.operand_size ? phosg::sign_extend<uint32_t, uint16_t>(s.r.get_u16l()) : s.r.get_u32l();
 
-  const char* opcode_name = (s.opcode & 1) ? "jmp " : "call";
+  const char* opcode_name = (s.opcode & 1)
+      ? (s.overrides.operand_size ? "jmpw" : "jmp")
+      : (s.overrides.operand_size ? "callw" : "call");
   uint32_t dest = s.start_address + s.r.where() + offset;
+  if (s.overrides.operand_size) {
+    dest &= 0x0000FFFF;
+  }
   if (s.opcode & 1) {
     s.branch_refs[dest].branch_addrs.emplace(src_addr);
   } else {
     s.branch_refs[dest].call_addrs.emplace(src_addr);
   }
-  return std::format("{}      0x{:08X}", opcode_name, dest) + s.annotation_for_rm_ea(DecodedRM(-1, dest), -1);
+
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<{} 0x{:08X} with lock prefix>>", opcode_name, dest);
+  } else if (s.overrides.segment != Segment::NONE) {
+    return std::format("{} {:<7}0x{:08X}{}",
+        s.overrides.overridden_segment_name(), opcode_name, dest, s.annotation_for_rm_ea(DecodedRM(-1, dest), -1));
+  } else {
+    return std::format("{:<10}0x{:08X}{}", opcode_name, dest, s.annotation_for_rm_ea(DecodedRM(-1, dest), -1));
+  }
 }
 
 void X86Emulator::exec_EB_jmp(uint8_t) {
-  this->regs.eip += phosg::sign_extend<uint32_t, uint8_t>(this->fetch_instruction_byte());
+  uint32_t delta = phosg::sign_extend<uint32_t, uint8_t>(this->fetch_instruction_byte());
+  if (this->overrides.operand_size) {
+    this->regs.eip = (this->regs.eip + delta) & 0xFFFF;
+  } else {
+    this->regs.eip += delta;
+  }
 }
 
 std::string X86Emulator::dasm_EB_jmp(DisassemblyState& s) {
   s.imm_offsets.emplace(std::make_pair(s.r.where(), 1));
   uint32_t offset = phosg::sign_extend<uint32_t, uint8_t>(s.r.get_u8());
   uint32_t dest = s.start_address + s.r.where() + offset;
-  s.branch_refs[dest].branch_addrs.emplace(s.r.where() - 2);
-  return std::format("jmp       0x{:08X}", dest) + s.annotation_for_rm_ea(DecodedRM(-1, dest), -1);
+  if (s.overrides.operand_size) {
+    dest &= 0x0000FFFF;
+  }
+  s.branch_refs[dest].branch_addrs.emplace(s.start_address + s.r.where() - 2 - s.overrides.prefix_bytes);
+  const char* op_name = s.overrides.operand_size ? "jmpw" : "jmp";
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<{} 0x{:08X} with lock prefix>>", op_name, dest);
+  } else if (s.overrides.segment != Segment::NONE) {
+    return std::format("{} {:<7}0x{:08X}{}",
+        s.overrides.overridden_segment_name(), op_name, dest, s.annotation_for_rm_ea(DecodedRM(-1, dest), -1));
+  } else {
+    return std::format("{:<10}0x{:08X}{}", op_name, dest, s.annotation_for_rm_ea(DecodedRM(-1, dest), -1));
+  }
+}
+
+void X86Emulator::exec_F0_lock(uint8_t) {
+  this->overrides.should_clear = false;
+  this->overrides.prefix_bytes++;
+  this->overrides.lock = true;
+}
+
+std::string X86Emulator::dasm_F0_lock(DisassemblyState& s) {
+  s.overrides.should_clear = false;
+  s.overrides.prefix_bytes++;
+  s.overrides.lock = true;
+  return "";
 }
 
 void X86Emulator::exec_F2_F3_repz_repnz(uint8_t opcode) {
   if (this->overrides.repeat_nz || this->overrides.repeat_z) {
-    throw std::runtime_error("multiple repeat prefixes on opcode");
+    throw std::runtime_error("Multiple repeat prefixes on opcode");
   }
   this->overrides.should_clear = false;
+  this->overrides.prefix_bytes++;
   this->overrides.repeat_z = (opcode & 1);
   this->overrides.repeat_nz = !this->overrides.repeat_z;
 }
 
 std::string X86Emulator::dasm_F2_F3_repz_repnz(DisassemblyState& s) {
   s.overrides.should_clear = false;
+  s.overrides.prefix_bytes++;
   s.overrides.repeat_z = (s.opcode & 1);
   s.overrides.repeat_nz = !s.overrides.repeat_z;
   return "";
@@ -2700,8 +3138,8 @@ void X86Emulator::exec_F5_cmc(uint8_t) {
   this->regs.replace_flag(Regs::CF, !this->regs.read_flag(Regs::CF));
 }
 
-std::string X86Emulator::dasm_F5_cmc(DisassemblyState&) {
-  return "cmc";
+std::string X86Emulator::dasm_F5_cmc(DisassemblyState& s) {
+  return s.overrides.lock ? ".invalid  <<cmc with lock prefix>>" : "cmc";
 }
 
 template <typename T, typename LET>
@@ -2741,7 +3179,7 @@ T X86Emulator::exec_F6_F7_misc_math_logic(uint8_t what, T value) {
         this->regs.w_eax(res);
         of_cf = ((res & 0xFFFFFFFF00000000) != 0);
       } else {
-        throw std::logic_error("invalid operand size");
+        throw std::logic_error("Invalid operand size");
       }
       this->regs.replace_flag(Regs::OF, of_cf);
       this->regs.replace_flag(Regs::CF, of_cf);
@@ -2765,7 +3203,7 @@ T X86Emulator::exec_F6_F7_misc_math_logic(uint8_t what, T value) {
         this->regs.w_eax(res);
         of_cf = (res != phosg::sign_extend<int64_t, uint32_t>(res & 0x00000000FFFFFFFF));
       } else {
-        throw std::logic_error("invalid operand size");
+        throw std::logic_error("Invalid operand size");
       }
       // NOTE: The other forms of imul may have different treatments for these flags! Don't copy this implementation
       // blindly.
@@ -2775,13 +3213,13 @@ T X86Emulator::exec_F6_F7_misc_math_logic(uint8_t what, T value) {
     }
     case 6: // div (to edx:eax)
       if (value == 0) {
-        throw std::runtime_error("division by zero");
+        throw std::runtime_error("Division by zero");
       }
       if (phosg::bits_for_type<T> == 8) {
         uint16_t dividend = this->regs.r_ax();
         uint16_t quotient = dividend / value;
         if (quotient > 0xFF) {
-          throw std::runtime_error("quotient too large");
+          throw std::runtime_error("Quotient too large");
         }
         this->regs.w_al(quotient);
         this->regs.w_ah(dividend % value);
@@ -2789,7 +3227,7 @@ T X86Emulator::exec_F6_F7_misc_math_logic(uint8_t what, T value) {
         uint32_t dividend = (this->regs.r_dx() << 16) | this->regs.r_ax();
         uint32_t quotient = dividend / value;
         if (quotient > 0xFFFF) {
-          throw std::runtime_error("quotient too large");
+          throw std::runtime_error("Quotient too large");
         }
         this->regs.w_ax(quotient);
         this->regs.w_dx(dividend % value);
@@ -2797,24 +3235,24 @@ T X86Emulator::exec_F6_F7_misc_math_logic(uint8_t what, T value) {
         uint64_t dividend = (static_cast<uint64_t>(this->regs.r_edx()) << 32) | this->regs.r_eax();
         uint64_t quotient = dividend / value;
         if (quotient > 0xFFFFFFFFULL) {
-          throw std::runtime_error("quotient too large");
+          throw std::runtime_error("Quotient too large");
         }
         this->regs.w_eax(quotient);
         this->regs.w_edx(dividend % value);
       } else {
-        throw std::logic_error("invalid operand size");
+        throw std::logic_error("Invalid operand size");
       }
       // Note: this operation sets a bunch of flags, but they're all undefined, so we just don't modify any of them.
       break;
     case 7: // idiv (to edx:eax)
       if (value == 0) {
-        throw std::runtime_error("division by zero");
+        throw std::runtime_error("Division by zero");
       }
       if (phosg::bits_for_type<T> == 8) {
         int16_t dividend = static_cast<int16_t>(this->regs.r_ax());
         int16_t quotient = dividend / static_cast<int8_t>(value);
         if (quotient < -0x80 || quotient > 0x7F) {
-          throw std::runtime_error("quotient too large");
+          throw std::runtime_error("Quotient too large");
         }
         this->regs.w_al(quotient);
         this->regs.w_ah(dividend % static_cast<int8_t>(value));
@@ -2822,7 +3260,7 @@ T X86Emulator::exec_F6_F7_misc_math_logic(uint8_t what, T value) {
         int32_t dividend = (this->regs.r_dx() << 16) | this->regs.r_ax();
         int32_t quotient = dividend / static_cast<int16_t>(value);
         if (quotient < -0x8000 || quotient > 0x7FFF) {
-          throw std::runtime_error("quotient too large");
+          throw std::runtime_error("Quotient too large");
         }
         this->regs.w_ax(quotient);
         this->regs.w_dx(dividend % static_cast<int16_t>(value));
@@ -2830,17 +3268,17 @@ T X86Emulator::exec_F6_F7_misc_math_logic(uint8_t what, T value) {
         int64_t dividend = (static_cast<int64_t>(this->regs.r_edx()) << 32) | this->regs.r_eax();
         int64_t quotient = dividend / static_cast<int32_t>(value);
         if (quotient < -0x80000000LL || quotient > 0x7FFFFFFFLL) {
-          throw std::runtime_error("quotient too large");
+          throw std::runtime_error("Quotient too large");
         }
         this->regs.w_eax(quotient);
         this->regs.w_edx(dividend % static_cast<int32_t>(value));
       } else {
-        throw std::logic_error("invalid operand size");
+        throw std::logic_error("Invalid operand size");
       }
       // Note: this operation sets a bunch of flags, but they're all undefined, so we just don't modify any of them.
       break;
     default:
-      throw std::logic_error("invalid misc math operation");
+      throw std::logic_error("Invalid misc math operation");
   }
   return value;
 }
@@ -2872,10 +3310,22 @@ std::string X86Emulator::dasm_F6_F7_misc_math(DisassemblyState& s) {
   uint8_t operand_size = s.standard_operand_size();
   if (rm.non_ea_reg < 2) {
     s.imm_offsets.emplace(std::make_pair(s.r.where(), operand_size / 8));
-    return "test      " + s.rm_ea_str(rm, operand_size, 0) + std::format(", 0x{:02X}", get_operand(s.r, operand_size));
+    if (s.overrides.lock) {
+      return std::format(".invalid  <<test {}, 0x{:08X} with lock prefix>>", s.rm_ea_str(rm, operand_size, 0), get_operand(s.r, operand_size));
+    } else {
+      return std::format("test      {}, 0x{:08X}", s.rm_ea_str(rm, operand_size, 0), get_operand(s.r, operand_size));
+    }
   } else {
-    const char* const opcode_names[8] = {"test", "test", "not", "neg", "mul", "imul", "div", "idiv"};
-    return std::format("{:<10}{}", opcode_names[rm.non_ea_reg], s.rm_ea_str(rm, operand_size, 0));
+    static constexpr const char* opcode_names[8] = {"test", "test", "not", "neg", "mul", "imul", "div", "idiv"};
+    const char* op_name = opcode_names[rm.non_ea_reg];
+    auto rm_ea_str = s.rm_ea_str(rm, operand_size, 0);
+    if (!s.overrides.lock) {
+      return std::format("{:<10}{}", op_name, rm_ea_str);
+    } else if ((rm.non_ea_reg < 4) && rm.has_mem_ref()) {
+      return std::format("lock {:<5}{}", op_name, rm_ea_str);
+    } else {
+      return std::format(".invalid  <<{} {} with lock prefix>>", op_name, rm_ea_str);
+    }
   }
 }
 
@@ -2883,48 +3333,48 @@ void X86Emulator::exec_F8_clc(uint8_t) {
   this->regs.replace_flag(Regs::CF, false);
 }
 
-std::string X86Emulator::dasm_F8_clc(DisassemblyState&) {
-  return "clc";
+std::string X86Emulator::dasm_F8_clc(DisassemblyState& s) {
+  return s.overrides.lock ? ".invalid  <<clc with lock prefix>>" : "clc";
 }
 
 void X86Emulator::exec_F9_stc(uint8_t) {
   this->regs.replace_flag(Regs::CF, true);
 }
 
-std::string X86Emulator::dasm_F9_stc(DisassemblyState&) {
-  return "stc";
+std::string X86Emulator::dasm_F9_stc(DisassemblyState& s) {
+  return s.overrides.lock ? ".invalid  <<stc with lock prefix>>" : "stc";
 }
 
 void X86Emulator::exec_FA_cli(uint8_t) {
   throw std::runtime_error("IF cannot be modified within the emulator");
 }
 
-std::string X86Emulator::dasm_FA_cli(DisassemblyState&) {
-  return "cli";
+std::string X86Emulator::dasm_FA_cli(DisassemblyState& s) {
+  return s.overrides.lock ? ".invalid  <<cli with lock prefix>>" : "cli";
 }
 
 void X86Emulator::exec_FB_sti(uint8_t) {
   throw std::runtime_error("IF cannot be modified within the emulator");
 }
 
-std::string X86Emulator::dasm_FB_sti(DisassemblyState&) {
-  return "sti";
+std::string X86Emulator::dasm_FB_sti(DisassemblyState& s) {
+  return s.overrides.lock ? ".invalid  <<sti with lock prefix>>" : "sti";
 }
 
 void X86Emulator::exec_FC_cld(uint8_t) {
   this->regs.replace_flag(Regs::DF, false);
 }
 
-std::string X86Emulator::dasm_FC_cld(DisassemblyState&) {
-  return "cld";
+std::string X86Emulator::dasm_FC_cld(DisassemblyState& s) {
+  return s.overrides.lock ? ".invalid  <<cld with lock prefix>>" : "cld";
 }
 
 void X86Emulator::exec_FD_std(uint8_t) {
   this->regs.replace_flag(Regs::DF, true);
 }
 
-std::string X86Emulator::dasm_FD_std(DisassemblyState&) {
-  return "std";
+std::string X86Emulator::dasm_FD_std(DisassemblyState& s) {
+  return s.overrides.lock ? ".invalid  <<std with lock prefix>>" : "std";
 }
 
 void X86Emulator::exec_FE_FF_inc_dec_misc(uint8_t opcode) {
@@ -2946,17 +3396,22 @@ void X86Emulator::exec_FE_FF_inc_dec_misc(uint8_t opcode) {
           this->w_ea32(rm, this->regs.set_flags_integer_subtract<uint32_t>(this->r_ea32(rm), 1, ~Regs::CF));
         }
         break;
-      case 2: // call
-        this->push<phosg::le_uint32_t>(this->regs.eip);
-        [[fallthrough]];
+      case 2: { // call
+        uint32_t target = this->overrides.operand_size ? this->r_ea16(rm) : this->r_ea32(rm);
+        if (this->overrides.operand_size) {
+          this->push<phosg::le_uint16_t>(this->regs.eip);
+        } else {
+          this->push<phosg::le_uint32_t>(this->regs.eip);
+        }
+        this->regs.eip = target;
+        break;
+      }
       case 4: // jmp
-        this->regs.eip = this->overrides.operand_size
-            ? phosg::sign_extend<uint32_t, uint16_t>(this->r_ea16(rm))
-            : this->r_ea32(rm);
+        this->regs.eip = this->overrides.operand_size ? this->r_ea16(rm) : this->r_ea32(rm);
         break;
       case 3: // call (far)
       case 5: // jmp (far)
-        throw std::runtime_error("far call/jmp is not implemented");
+        throw std::runtime_error("Far call/jmp is not implemented");
       case 6: // push
         if (this->overrides.operand_size) {
           this->push<phosg::le_uint16_t>(this->r_ea16(rm));
@@ -2965,13 +3420,13 @@ void X86Emulator::exec_FE_FF_inc_dec_misc(uint8_t opcode) {
         }
         break;
       case 7:
-        throw std::runtime_error("invalid opcode");
+        throw std::runtime_error("Invalid opcode");
       default:
-        throw std::logic_error("invalid misc operation");
+        throw std::logic_error("Invalid misc operation");
     }
   } else {
     if (rm.non_ea_reg > 1) {
-      throw std::runtime_error("invalid opcode");
+      throw std::runtime_error("Invalid opcode");
     }
     if (!(rm.non_ea_reg & 1)) {
       this->w_ea8(rm, this->regs.set_flags_integer_add<uint8_t>(this->r_ea8(rm), 1, ~Regs::CF));
@@ -2986,17 +3441,32 @@ std::string X86Emulator::dasm_FE_FF_inc_dec_misc(DisassemblyState& s) {
 
   uint8_t operand_size = s.standard_operand_size();
   if (rm.non_ea_reg < 2) {
-    return (rm.non_ea_reg ? "dec       " : "inc       ") + s.rm_ea_str(rm, operand_size, 0);
+    const char* op_name = rm.non_ea_reg ? "dec" : "inc";
+    if (!s.overrides.lock) {
+      return std::format("{:<10}{}", op_name, s.rm_ea_str(rm, operand_size, 0));
+    } else if (rm.has_mem_ref()) {
+      return std::format("lock {:<5}{}", op_name, s.rm_ea_str(rm, operand_size, 0));
+    } else {
+      return std::format(".invalid  <<{} {} with lock prefix>>", op_name, s.rm_ea_str(rm, operand_size, 0));
+    }
   }
 
   if (!(s.opcode & 1)) {
     return ".invalid  <<inc/dec/misc>>";
   }
+  if (s.overrides.lock) {
+    return ".invalid  <<inc/dec/misc with lock prefix>>";
+  }
 
   switch (rm.non_ea_reg) {
     case 2: // call
-    case 4: // jmp
-      return ((rm.non_ea_reg == 2) ? "call      " : "jmp       ") + s.rm_ea_str(rm, operand_size, 0);
+    case 4: { // jmp
+      std::string op_name = (rm.non_ea_reg == 2) ? "call" : "jmp";
+      if (operand_size == 16) {
+        op_name += "w";
+      }
+      return std::format("{:<10}{}", op_name, s.rm_ea_str(rm, operand_size, 0));
+    }
     case 3: // call (far)
     case 5: // jmp (far)
       return ".unknown  <<far call/jmp>> // unimplemented";
@@ -3005,7 +3475,7 @@ std::string X86Emulator::dasm_FE_FF_inc_dec_misc(DisassemblyState& s) {
     case 7:
       return ".invalid  <<misc/7>>";
     default:
-      throw std::logic_error("invalid misc operation");
+      throw std::logic_error("Invalid misc operation");
   }
 }
 
@@ -3037,7 +3507,7 @@ void X86Emulator::exec_0F_10_11_mov_xmm(uint8_t opcode) {
 std::string X86Emulator::dasm_0F_10_11_mov_xmm(DisassemblyState& s) {
   auto rm = X86Emulator::fetch_and_decode_rm(s);
 
-  std::string opcode_name;
+  const char* opcode_name;
   uint8_t operand_size;
   if (s.overrides.repeat_z) {
     opcode_name = "movss";
@@ -3052,9 +3522,13 @@ std::string X86Emulator::dasm_0F_10_11_mov_xmm(DisassemblyState& s) {
     opcode_name = "movups";
     operand_size = 128;
   }
-  opcode_name.resize(10, ' ');
 
-  return opcode_name + s.rm_str(rm, operand_size, ((s.opcode & 1) ? RMF::EA_FIRST : 0) | RMF::EA_XMM | RMF::NON_EA_XMM);
+  auto rm_str = s.rm_str(rm, operand_size, ((s.opcode & 1) ? RMF::EA_FIRST : 0) | RMF::EA_XMM | RMF::NON_EA_XMM);
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<{} {} with lock prefix>>", opcode_name, rm_str);
+  } else {
+    return std::format("{:<10}{}", opcode_name, rm_str);
+  }
 }
 
 void X86Emulator::exec_0F_18_to_1F_prefetch_or_nop(uint8_t) {
@@ -3065,8 +3539,15 @@ void X86Emulator::exec_0F_18_to_1F_prefetch_or_nop(uint8_t) {
 std::string X86Emulator::dasm_0F_18_to_1F_prefetch_or_nop(DisassemblyState& s) {
   auto rm = X86Emulator::fetch_and_decode_rm(s);
 
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<prefetch/nop {} with lock prefix>>", s.rm_ea_str(rm, 8, 0));
+  }
+
   std::string opcode_name = "nop       ";
   if (s.opcode == 0x18) {
+    if ((rm.non_ea_reg < 4) && !rm.has_mem_ref()) {
+      return ".invalid  <<prefetch with non-memory reference>>";
+    }
     if (rm.non_ea_reg == 0) {
       opcode_name = "prefetchnta ";
     } else if (rm.non_ea_reg == 1) {
@@ -3092,8 +3573,8 @@ void X86Emulator::exec_0F_31_rdtsc(uint8_t) {
   this->regs.w_eax(res);
 }
 
-std::string X86Emulator::dasm_0F_31_rdtsc(DisassemblyState&) {
-  return "rdtsc";
+std::string X86Emulator::dasm_0F_31_rdtsc(DisassemblyState& s) {
+  return s.overrides.lock ? ".invalid  <<rdtsc with lock prefix>>" : "rdtsc";
 }
 
 void X86Emulator::exec_0F_40_to_4F_cmov_rm(uint8_t opcode) {
@@ -3112,17 +3593,20 @@ void X86Emulator::exec_0F_40_to_4F_cmov_rm(uint8_t opcode) {
 
 std::string X86Emulator::dasm_0F_40_to_4F_cmov_rm(DisassemblyState& s) {
   auto rm = X86Emulator::fetch_and_decode_rm(s);
-  std::string opcode_name = "cmov";
-  opcode_name += name_for_condition_code[s.opcode & 0x0F];
-  opcode_name.resize(10, ' ');
-  return opcode_name + s.rm_str(rm, s.overrides.operand_size ? 16 : 32, 0);
+  const char* cond_code = name_for_condition_code[s.opcode & 0x0F];
+  auto rm_str = s.rm_str(rm, s.overrides.operand_size ? 16 : 32, 0);
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<cmov{} {} with lock prefix>>", cond_code, rm_str);
+  } else {
+    return std::format("cmov{:<6}{}", cond_code, rm_str);
+  }
 }
 
 void X86Emulator::exec_0F_7E_7F_mov_xmm(uint8_t opcode) {
   auto rm = this->fetch_and_decode_rm();
 
   if (this->overrides.repeat_nz) {
-    throw std::runtime_error("invalid 0F 7E/7F with repeat_nz");
+    throw std::runtime_error("Invalid 0F 7E/7F with repeat_nz");
   }
 
   if (opcode & 1) { // all xmm/mem <- xmm
@@ -3132,11 +3616,12 @@ void X86Emulator::exec_0F_7E_7F_mov_xmm(uint8_t opcode) {
       throw std::runtime_error("mm registers are not supported");
     }
   } else { // all xmm/mem <- xmm EXCEPT for movq, which is the opposite (why?!)
-    this->regs.xmm128(rm.non_ea_reg).clear();
+    uint64_t v = this->overrides.repeat_z ? this->r_ea_xmm64(rm) : this->r_non_ea_xmm32(rm);
     if (this->overrides.repeat_z) { // movq
-      this->w_non_ea_xmm64(rm, this->r_ea_xmm64(rm));
+      this->regs.xmm128(rm.non_ea_reg).clear();
+      this->w_non_ea_xmm64(rm, v);
     } else { // movd
-      this->w_non_ea_xmm32(rm, this->r_ea_xmm32(rm));
+      this->w_ea32(rm, v);
     }
   }
 }
@@ -3144,30 +3629,42 @@ void X86Emulator::exec_0F_7E_7F_mov_xmm(uint8_t opcode) {
 std::string X86Emulator::dasm_0F_7E_7F_mov_xmm(DisassemblyState& s) {
   auto rm = X86Emulator::fetch_and_decode_rm(s);
 
-  std::string opcode_name;
-  uint8_t operand_size;
   if (s.opcode & 1) {
+    std::string opcode_name;
     if (s.overrides.operand_size) {
       opcode_name = "movdqa";
-      operand_size = 128;
     } else if (s.overrides.repeat_z) {
       opcode_name = "movdqu";
-      operand_size = 128;
     } else {
       return std::format(".unknown  0x0F{:02X} // mm registers are not supported", s.opcode);
     }
+    auto rm_str = s.rm_str(rm, 128, RMF::EA_FIRST | RMF::EA_XMM | RMF::NON_EA_XMM);
+    if (s.overrides.lock) {
+      return std::format(".invalid  <<{} {} with lock prefix>>", opcode_name, rm_str);
+    } else {
+      return std::format("{:<10}{}", opcode_name, rm_str);
+    }
   } else {
     if (s.overrides.repeat_z) {
-      opcode_name = "movq";
-      operand_size = 64;
+      auto rm_str = rm.has_mem_ref()
+          ? s.rm_str(rm, 64, RMF::NON_EA_XMM)
+          : s.rm_str(rm, 64, RMF::NON_EA_XMM | RMF::EA_XMM);
+      if (s.overrides.lock) {
+        return std::format(".invalid  <<movq {} with lock prefix>>", rm_str);
+      } else {
+        return std::format("movq      {}", rm_str);
+      }
     } else {
-      opcode_name = "movd";
-      operand_size = 32;
+      auto rm_str = s.rm_str(rm, 32, RMF::EA_FIRST | RMF::NON_EA_XMM);
+      if (s.overrides.lock) {
+        return std::format(".invalid  <<movd {} with lock prefix>>", rm_str);
+      } else if (s.overrides.operand_size) {
+        return std::format("movd      {}", rm_str);
+      } else {
+        return std::format(".unknown  0x0F{:02X} // mm registers are not supported", s.opcode);
+      }
     }
   }
-  opcode_name.resize(10, ' ');
-
-  return opcode_name + s.rm_str(rm, operand_size, (((s.opcode & 1) || !s.overrides.repeat_z) ? RMF::EA_FIRST : 0) | RMF::EA_XMM | RMF::NON_EA_XMM);
 }
 
 void X86Emulator::exec_0F_80_to_8F_jcc(uint8_t opcode) {
@@ -3176,41 +3673,50 @@ void X86Emulator::exec_0F_80_to_8F_jcc(uint8_t opcode) {
       ? phosg::sign_extend<uint32_t, uint16_t>(this->fetch_instruction_word())
       : this->fetch_instruction_dword();
   if (this->regs.check_condition(opcode & 0x0F)) {
-    this->regs.eip += offset;
+    if (this->overrides.operand_size) {
+      this->regs.eip = (this->regs.eip + offset) & 0xFFFF;
+    } else {
+      this->regs.eip += offset;
+    }
   }
 }
 
 std::string X86Emulator::dasm_0F_80_to_8F_jcc(DisassemblyState& s) {
-  uint32_t src_addr = s.r.where() - 2;
-
-  std::string opcode_name = "j";
-  opcode_name += name_for_condition_code[s.opcode & 0x0F];
-  opcode_name.resize(10, ' ');
-
+  uint32_t src_addr = s.start_address + s.r.where() - 2 - s.overrides.prefix_bytes;
   s.imm_offsets.emplace(std::make_pair(s.r.where(), s.overrides.operand_size ? 2 : 4));
   uint32_t offset = s.overrides.operand_size ? phosg::sign_extend<uint32_t, uint16_t>(s.r.get_u16l()) : s.r.get_u32l();
   uint32_t dest = s.start_address + s.r.where() + offset;
+
+  std::string op_name = "j";
+  op_name += name_for_condition_code[s.opcode & 0x0F];
+  if (s.overrides.operand_size) {
+    op_name += "16";
+    dest &= 0x0000FFFF;
+  }
+
   s.branch_refs[dest].branch_addrs.emplace(src_addr);
-  return opcode_name + std::format("0x{:08X}", dest) + s.annotation_for_rm_ea(DecodedRM(-1, dest), -1);
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<{} 0x{:08X} with lock prefix>>", op_name, dest);
+  } else if (s.overrides.segment != Segment::NONE) {
+    return std::format("{} {:<7}0x{:08X}{}",
+        s.overrides.overridden_segment_name(), op_name, dest, s.annotation_for_rm_ea(DecodedRM(-1, dest), -1));
+  } else {
+    return std::format("{:<10}0x{:08X}{}", op_name, dest, s.annotation_for_rm_ea(DecodedRM(-1, dest), -1));
+  }
 }
 
 void X86Emulator::exec_0F_90_to_9F_setcc_rm(uint8_t opcode) {
   auto rm = this->fetch_and_decode_rm();
-  if (rm.non_ea_reg != 0) {
-    throw std::runtime_error("invalid setcc with non_ea_reg != 0");
-  }
   this->w_ea8(rm, this->regs.check_condition(opcode & 0x0F) ? 1 : 0);
 }
 
 std::string X86Emulator::dasm_0F_90_to_9F_setcc_rm(DisassemblyState& s) {
   auto rm = X86Emulator::fetch_and_decode_rm(s);
-  if (rm.non_ea_reg != 0) {
-    return ".invalid  <<setcc with non_ea_reg != 0>>";
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<set{} {} with lock prefix>>", name_for_condition_code[s.opcode & 0x0F], s.rm_ea_str(rm, 8, 0));
+  } else {
+    return std::format("set{:<7}{}", name_for_condition_code[s.opcode & 0x0F], s.rm_ea_str(rm, 8, 0));
   }
-  std::string opcode_name = "set";
-  opcode_name += name_for_condition_code[s.opcode & 0x0F];
-  opcode_name.resize(10, ' ');
-  return opcode_name + s.rm_ea_str(rm, 8, 0);
 }
 
 template <typename T>
@@ -3220,11 +3726,7 @@ T X86Emulator::exec_shld_shrd_logic(
     return dest_value;
   }
 
-  // There appears to be a special case here in the Windows ARM emulator. If distance masks to 0x10 above, then
-  // shift_distance is 0x10, even for 16-bit operands.
-  uint8_t shift_distance = (this->behavior == Behavior::WINDOWS_ARM_EMULATOR && ((distance & 0x1F) == 0x10))
-      ? 0x10
-      : (distance & (phosg::bits_for_type<T> - 1));
+  uint8_t shift_distance = distance & 0x1F;
 
   T orig_sign = dest_value & phosg::msb_for_type<T>;
   bool cf = (this->behavior == Behavior::WINDOWS_ARM_EMULATOR) ? false : this->regs.read_flag(Regs::CF);
@@ -3279,12 +3781,12 @@ void X86Emulator::exec_0F_A2_cpuid(uint8_t) {
       }
       break;
     default:
-      throw std::runtime_error("unsupported cpuid request");
+      throw std::runtime_error("Unsupported cpuid request");
   }
 }
 
-std::string X86Emulator::dasm_0F_A2_cpuid(DisassemblyState&) {
-  return "cpuid";
+std::string X86Emulator::dasm_0F_A2_cpuid(DisassemblyState& s) {
+  return s.overrides.lock ? ".invalid  <<cpuid with lock prefix>>" : "cpuid";
 }
 
 void X86Emulator::exec_0F_A4_A5_AC_AD_shld_shrd(uint8_t opcode) {
@@ -3305,20 +3807,27 @@ std::string X86Emulator::dasm_0F_A4_A5_AC_AD_shld_shrd(DisassemblyState& s) {
     s.imm_offsets.emplace(std::make_pair(s.r.where(), 1));
   }
   std::string distance_str = (s.opcode & 1) ? "cl" : std::format("0x{:02X}", s.r.get_u8());
-  return std::format("{:<10}{}, {}",
-      ((s.opcode & 8) ? "shrd" : "shld"),
-      s.rm_str(rm, s.overrides.operand_size ? 16 : 32, RMF::EA_FIRST),
-      distance_str);
+  auto rm_str = s.rm_str(rm, s.overrides.operand_size ? 16 : 32, RMF::EA_FIRST);
+  const char* op_name = (s.opcode & 8) ? "shrd" : "shld";
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<{} {}, {} with lock prefix>>", op_name, rm_str, distance_str);
+  } else {
+    return std::format("{:<10}{}, {}", op_name, rm_str, distance_str);
+  }
 }
 
 void X86Emulator::exec_0F_AF_imul(uint8_t) {
   this->fetch_and_decode_rm();
-  throw std::runtime_error("unimplemented opcode: imul r16/32, r/m16/32");
+  throw std::runtime_error("Unimplemented opcode: imul r16/32, r/m16/32");
 }
 
 std::string X86Emulator::dasm_0F_AF_imul(DisassemblyState& s) {
   auto rm = X86Emulator::fetch_and_decode_rm(s);
-  return "imul      " + s.rm_str(rm, s.overrides.operand_size ? 16 : 32, 0);
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<imul {} with lock prefix>>", s.rm_str(rm, s.overrides.operand_size ? 16 : 32, 0));
+  } else {
+    return "imul      " + s.rm_str(rm, s.overrides.operand_size ? 16 : 32, 0);
+  }
 }
 
 template <typename T>
@@ -3335,7 +3844,7 @@ T X86Emulator::exec_bit_test_ops_logic(uint8_t what, T v, uint8_t bit_number) {
     case 3: // btc (bit test and complement)
       return v ^ mask;
     default:
-      throw std::logic_error("invalid bit test operation");
+      throw std::logic_error("Invalid bit test operation");
   }
 }
 
@@ -3364,7 +3873,7 @@ void X86Emulator::exec_0F_A3_AB_B3_BB_bit_tests(uint8_t opcode) {
     int32_t bit_number = this->overrides.operand_size
         ? phosg::sign_extend<int32_t, uint16_t>(this->r_non_ea16(rm))
         : static_cast<int32_t>(this->r_non_ea32(rm));
-    uint32_t addr = this->resolve_mem_ea(rm) + (bit_number >> 8);
+    uint32_t addr = this->resolve_mem_ea(rm) + (bit_number >> 3);
     uint8_t v = this->exec_bit_test_ops_logic<uint8_t>(what, this->r_mem<uint8_t>(addr), (bit_number & 7));
     if (what != 0) {
       this->w_mem<uint8_t>(addr, v);
@@ -3374,8 +3883,15 @@ void X86Emulator::exec_0F_A3_AB_B3_BB_bit_tests(uint8_t opcode) {
 
 std::string X86Emulator::dasm_0F_A3_AB_B3_BB_bit_tests(DisassemblyState& s) {
   auto rm = X86Emulator::fetch_and_decode_rm(s);
-  return std::format("{:<10}{}",
-      bit_test_opcode_names[(s.opcode >> 3) & 3], s.rm_str(rm, s.overrides.operand_size ? 16 : 32, RMF::EA_FIRST));
+  auto rm_str = s.rm_str(rm, s.overrides.operand_size ? 16 : 32, RMF::EA_FIRST);
+  const char* op_name = bit_test_opcode_names[(s.opcode >> 3) & 3];
+  if (!s.overrides.lock) {
+    return std::format("{:<10}{}", op_name, rm_str);
+  } else if ((s.opcode != 0xA3) && rm.has_mem_ref()) {
+    return std::format("lock {:<5}{}", op_name, rm_str);
+  } else {
+    return std::format(".invalid  <<{} {} with lock prefix>>", op_name, rm_str);
+  }
 }
 
 void X86Emulator::exec_0F_B6_B7_BE_BF_movzx_movsx(uint8_t opcode) {
@@ -3391,7 +3907,7 @@ void X86Emulator::exec_0F_B6_B7_BE_BF_movzx_movsx(uint8_t opcode) {
   if (this->overrides.operand_size) {
     // Intel's docs imply that the operand size prefix is ignored in this case (but don't explicitly state this).
     if (opcode & 1) {
-      throw std::runtime_error("operand size prefix on movsx/movzx r32 r/m16");
+      throw std::runtime_error("Operand size prefix on movsx/movzx r32 r/m16");
     }
     this->w_non_ea16(rm, v);
   } else {
@@ -3401,14 +3917,19 @@ void X86Emulator::exec_0F_B6_B7_BE_BF_movzx_movsx(uint8_t opcode) {
 
 std::string X86Emulator::dasm_0F_B6_B7_BE_BF_movzx_movsx(DisassemblyState& s) {
   auto rm = X86Emulator::fetch_and_decode_rm(s);
-  std::string opcode_name = (s.opcode & 8) ? "movsx     " : "movzx     ";
-  return opcode_name + s.rm_str(rm, (s.opcode & 1) ? 16 : 8, s.overrides.operand_size ? 16 : 32, 0);
+  const char* opcode_name = (s.opcode & 8) ? "movsx" : "movzx";
+  auto rm_str = s.rm_str(rm, (s.opcode & 1) ? 16 : 8, s.overrides.operand_size ? 16 : 32, 0);
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<{} {} with lock prefix>>", opcode_name, rm_str);
+  } else {
+    return std::format("{:<10}{}", opcode_name, rm_str);
+  }
 }
 
 void X86Emulator::exec_0F_BA_bit_tests(uint8_t) {
   DecodedRM rm = this->fetch_and_decode_rm();
   if (!(rm.non_ea_reg & 4)) {
-    throw std::runtime_error("invalid opcode 0F BA");
+    throw std::runtime_error("Invalid opcode 0F BA");
   }
   uint8_t what = rm.non_ea_reg & 3;
   // TODO: Is this supposed to be signed? The manual doesn't specify :(
@@ -3429,11 +3950,18 @@ void X86Emulator::exec_0F_BA_bit_tests(uint8_t) {
       }
     }
 
-  } else {
-    uint32_t addr = this->resolve_mem_ea(rm) + (bit_number >> 3);
-    uint8_t v = this->exec_bit_test_ops_logic<uint8_t>(what, this->r_mem<uint8_t>(addr), (bit_number & 7));
+  } else if (this->overrides.operand_size) { // Bit field is a word in memory
+    uint32_t addr = this->resolve_mem_ea(rm);
+    uint16_t v = this->exec_bit_test_ops_logic<uint16_t>(what, this->r_mem<uint16_t>(addr), (bit_number & 0x0F));
     if (what != 0) {
-      this->w_mem<uint8_t>(addr, v);
+      this->w_mem<uint16_t>(addr, v);
+    }
+
+  } else { // Bit field is a dword in memory
+    uint32_t addr = this->resolve_mem_ea(rm);
+    uint32_t v = this->exec_bit_test_ops_logic<uint32_t>(what, this->r_mem<uint32_t>(addr), (bit_number & 0x1F));
+    if (what != 0) {
+      this->w_mem<uint32_t>(addr, v);
     }
   }
 }
@@ -3445,8 +3973,16 @@ std::string X86Emulator::dasm_0F_BA_bit_tests(DisassemblyState& s) {
   }
   s.imm_offsets.emplace(std::make_pair(s.r.where(), 1));
   uint8_t bit_number = s.r.get_u8();
-  return std::format("{:<10}{}, 0x{:02X}",
-      bit_test_opcode_names[rm.non_ea_reg & 3], s.rm_ea_str(rm, s.overrides.operand_size ? 16 : 32, 0), bit_number);
+
+  auto rm_ea_str = s.rm_ea_str(rm, s.overrides.operand_size ? 16 : 32, 0);
+  const char* op_name = bit_test_opcode_names[rm.non_ea_reg & 3];
+  if (!s.overrides.lock) {
+    return std::format("{:<10}{}, 0x{:02X}", op_name, rm_ea_str, bit_number);
+  } else if ((rm.non_ea_reg != 4) && rm.has_mem_ref()) {
+    return std::format("lock {:<5}{}, 0x{:02X}", op_name, rm_ea_str, bit_number);
+  } else {
+    return std::format(".invalid  <<{} {}, 0x{:02X} with lock prefix>>", op_name, rm_ea_str, bit_number);
+  }
 }
 
 void X86Emulator::exec_0F_BC_BD_bsf_bsr(uint8_t opcode) {
@@ -3487,7 +4023,13 @@ void X86Emulator::exec_0F_BC_BD_bsf_bsr(uint8_t opcode) {
 
 std::string X86Emulator::dasm_0F_BC_BD_bsf_bsr(DisassemblyState& s) {
   auto rm = X86Emulator::fetch_and_decode_rm(s);
-  return ((s.opcode & 1) ? "bsr       " : "bsf       ") + s.rm_str(rm, s.overrides.operand_size ? 16 : 32, 0);
+  const char* op_name = (s.opcode & 1) ? "bsr" : "bsf";
+  auto rm_str = s.rm_str(rm, s.overrides.operand_size ? 16 : 32, 0);
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<{} {} with lock prefix>>", op_name, rm_str);
+  } else {
+    return std::format("{:<10}{}", op_name, rm_str);
+  }
 }
 
 void X86Emulator::exec_0F_C0_C1_xadd_rm(uint8_t opcode) {
@@ -3496,25 +4038,47 @@ void X86Emulator::exec_0F_C0_C1_xadd_rm(uint8_t opcode) {
     if (this->overrides.operand_size) {
       uint16_t a = this->r_non_ea16(rm);
       uint16_t b = this->r_ea16(rm);
-      this->w_non_ea16(rm, b);
-      this->w_ea16(rm, this->regs.set_flags_integer_add<uint16_t>(a, b));
+      if (!rm.has_mem_ref()) {
+        this->w_non_ea16(rm, b);
+        this->w_ea16(rm, this->regs.set_flags_integer_add<uint16_t>(a, b));
+      } else {
+        this->w_ea16(rm, this->regs.set_flags_integer_add<uint16_t>(a, b));
+        this->w_non_ea16(rm, b);
+      }
     } else {
       uint32_t a = this->r_non_ea32(rm);
       uint32_t b = this->r_ea32(rm);
-      this->w_non_ea32(rm, b);
-      this->w_ea32(rm, this->regs.set_flags_integer_add<uint32_t>(a, b));
+      if (!rm.has_mem_ref()) {
+        this->w_non_ea32(rm, b);
+        this->w_ea32(rm, this->regs.set_flags_integer_add<uint32_t>(a, b));
+      } else {
+        this->w_ea32(rm, this->regs.set_flags_integer_add<uint32_t>(a, b));
+        this->w_non_ea32(rm, b);
+      }
     }
   } else {
     uint8_t a = this->r_non_ea8(rm);
     uint8_t b = this->r_ea8(rm);
-    this->w_non_ea8(rm, b);
-    this->w_ea8(rm, this->regs.set_flags_integer_add<uint8_t>(a, b));
+    if (!rm.has_mem_ref()) {
+      this->w_non_ea8(rm, b);
+      this->w_ea8(rm, this->regs.set_flags_integer_add<uint8_t>(a, b));
+    } else {
+      this->w_ea8(rm, this->regs.set_flags_integer_add<uint8_t>(a, b));
+      this->w_non_ea8(rm, b);
+    }
   }
 }
 
 std::string X86Emulator::dasm_0F_C0_C1_xadd_rm(DisassemblyState& s) {
   auto rm = X86Emulator::fetch_and_decode_rm(s);
-  return "xadd      " + s.rm_str(rm, s.standard_operand_size(), RMF::EA_FIRST);
+  auto rm_str = s.rm_str(rm, s.standard_operand_size(), RMF::EA_FIRST);
+  if (!s.overrides.lock) {
+    return "xadd      " + rm_str;
+  } else if (rm.has_mem_ref()) {
+    return "lock xadd " + rm_str;
+  } else {
+    return std::format(".invalid  <<xadd {} with lock prefix>>", rm_str);
+  }
 }
 
 void X86Emulator::exec_0F_C8_to_CF_bswap(uint8_t opcode) {
@@ -3534,7 +4098,12 @@ void X86Emulator::exec_0F_C8_to_CF_bswap(uint8_t opcode) {
 }
 
 std::string X86Emulator::dasm_0F_C8_to_CF_bswap(DisassemblyState& s) {
-  return std::format("bswap     {}", name_for_reg(s.opcode & 7, s.overrides.operand_size ? 16 : 32));
+  const char* reg_name = name_for_reg(s.opcode & 7, s.overrides.operand_size ? 16 : 32);
+  if (s.overrides.lock) {
+    return std::format(".invalid  <<bswap {} with lock prefix>>", reg_name);
+  } else {
+    return std::format("bswap     {}", reg_name);
+  }
 }
 
 void X86Emulator::exec_0F_D6_movq_variants(uint8_t) {
@@ -3544,10 +4113,11 @@ void X86Emulator::exec_0F_D6_movq_variants(uint8_t) {
     throw std::runtime_error("mm registers are not supported");
   }
 
+  uint64_t v = this->r_non_ea_xmm64(rm);
   if (!rm.has_mem_ref()) {
     this->w_ea_xmm128(rm, Regs::XMMReg());
   }
-  this->w_ea_xmm64(rm, this->r_non_ea_xmm64(rm));
+  this->w_ea_xmm64(rm, v);
 }
 
 std::string X86Emulator::dasm_0F_D6_movq_variants(DisassemblyState& s) {
@@ -3555,12 +4125,15 @@ std::string X86Emulator::dasm_0F_D6_movq_variants(DisassemblyState& s) {
 
   if (!s.overrides.operand_size || s.overrides.repeat_z || s.overrides.repeat_nz) {
     return std::format(".unknown  0x0FD6 // mm registers are not supported", s.opcode);
+  } else if (s.overrides.lock) {
+    return std::format(".invalid  <<movq {} with lock prefix>>", s.rm_str(rm, 64, RMF::EA_FIRST | RMF::EA_XMM | RMF::NON_EA_XMM));
+  } else {
+    return std::format("movq      {}", s.rm_str(rm, 64, RMF::EA_FIRST | RMF::EA_XMM | RMF::NON_EA_XMM));
   }
-  return "movq      " + s.rm_str(rm, 64, RMF::EA_FIRST | RMF::EA_XMM | RMF::NON_EA_XMM);
 }
 
 void X86Emulator::exec_unimplemented(uint8_t opcode) {
-  throw std::runtime_error(std::format("unimplemented opcode: {:02X}", opcode));
+  throw std::runtime_error(std::format("Unimplemented opcode: {:02X}", opcode));
 }
 
 std::string X86Emulator::dasm_unimplemented(DisassemblyState& s) {
@@ -3568,7 +4141,7 @@ std::string X86Emulator::dasm_unimplemented(DisassemblyState& s) {
 }
 
 void X86Emulator::exec_0F_unimplemented(uint8_t opcode) {
-  throw std::runtime_error(std::format("unimplemented opcode: 0F {:02X}", opcode));
+  throw std::runtime_error(std::format("Unimplemented opcode: 0F {:02X}", opcode));
 }
 
 std::string X86Emulator::dasm_0F_unimplemented(DisassemblyState& s) {
@@ -3675,14 +4248,14 @@ const X86Emulator::OpcodeImplementation X86Emulator::fns[0x100] = {
     /* 5D */ {&X86Emulator::exec_58_to_5F_pop, &X86Emulator::dasm_50_to_5F_push_pop},
     /* 5E */ {&X86Emulator::exec_58_to_5F_pop, &X86Emulator::dasm_50_to_5F_push_pop},
     /* 5F */ {&X86Emulator::exec_58_to_5F_pop, &X86Emulator::dasm_50_to_5F_push_pop},
-    /* 60 */ {&X86Emulator::exec_60_pusha, &X86Emulator::dasm_60_pusha},
-    /* 61 */ {&X86Emulator::exec_61_popa, &X86Emulator::dasm_61_popa},
+    /* 60 */ {&X86Emulator::exec_60_pushaw_pushad, &X86Emulator::dasm_60_pushaw_pushad},
+    /* 61 */ {&X86Emulator::exec_61_popaw_popad, &X86Emulator::dasm_61_popaw_popad},
     /* 62 */ {},
     /* 63 */ {},
     /* 64 */ {&X86Emulator::exec_64_fs, &X86Emulator::dasm_64_fs},
     /* 65 */ {&X86Emulator::exec_65_gs, &X86Emulator::dasm_65_gs},
     /* 66 */ {&X86Emulator::exec_66_operand_size, &X86Emulator::dasm_66_operand_size},
-    /* 67 */ {},
+    /* 67 */ {&X86Emulator::exec_67_address_size, &X86Emulator::dasm_67_address_size},
     /* 68 */ {&X86Emulator::exec_68_6A_push, &X86Emulator::dasm_68_6A_push},
     /* 69 */ {&X86Emulator::exec_69_6B_imul, &X86Emulator::dasm_69_6B_imul},
     /* 6A */ {&X86Emulator::exec_68_6A_push, &X86Emulator::dasm_68_6A_push},
@@ -3735,8 +4308,8 @@ const X86Emulator::OpcodeImplementation X86Emulator::fns[0x100] = {
     /* 99 */ {&X86Emulator::exec_99_cwd_cdq, &X86Emulator::dasm_99_cwd_cdq},
     /* 9A */ {},
     /* 9B */ {},
-    /* 9C */ {&X86Emulator::exec_9C_pushf_pushfd, &X86Emulator::dasm_9C_pushf_pushfd},
-    /* 9D */ {&X86Emulator::exec_9D_popf_popfd, &X86Emulator::dasm_9D_popf_popfd},
+    /* 9C */ {&X86Emulator::exec_9C_pushfw_pushfd, &X86Emulator::dasm_9C_pushfw_pushfd},
+    /* 9D */ {&X86Emulator::exec_9D_popfw_popfd, &X86Emulator::dasm_9D_popfw_popfd},
     /* 9E */ {},
     /* 9F */ {&X86Emulator::exec_9F_lahf, &X86Emulator::dasm_9F_lahf},
     /* A0 */ {&X86Emulator::exec_A0_A1_A2_A3_mov_eax_memabs, &X86Emulator::dasm_A0_A1_A2_A3_mov_eax_memabs},
@@ -3803,10 +4376,10 @@ const X86Emulator::OpcodeImplementation X86Emulator::fns[0x100] = {
     /* DD */ {&X86Emulator::exec_D9_DD_float_moves_and_analytical_math, &X86Emulator::dasm_D9_DD_float_moves_and_analytical_math},
     /* DE */ {&X86Emulator::exec_DE_float_misc1, &X86Emulator::dasm_DE_float_misc1},
     /* DF */ {&X86Emulator::exec_DF_float_misc2, &X86Emulator::dasm_DF_float_misc2},
-    /* E0 */ {},
-    /* E1 */ {},
-    /* E2 */ {},
-    /* E3 */ {},
+    /* E0 */ {&X86Emulator::exec_E0_to_E3_jecx_loop_mnemonics, &X86Emulator::dasm_E0_to_E3_jecx_loop_mnemonics},
+    /* E1 */ {&X86Emulator::exec_E0_to_E3_jecx_loop_mnemonics, &X86Emulator::dasm_E0_to_E3_jecx_loop_mnemonics},
+    /* E2 */ {&X86Emulator::exec_E0_to_E3_jecx_loop_mnemonics, &X86Emulator::dasm_E0_to_E3_jecx_loop_mnemonics},
+    /* E3 */ {&X86Emulator::exec_E0_to_E3_jecx_loop_mnemonics, &X86Emulator::dasm_E0_to_E3_jecx_loop_mnemonics},
     /* E4 */ {&X86Emulator::exec_E4_E5_EC_ED_in, &X86Emulator::dasm_E4_E5_EC_ED_in},
     /* E5 */ {&X86Emulator::exec_E4_E5_EC_ED_in, &X86Emulator::dasm_E4_E5_EC_ED_in},
     /* E6 */ {&X86Emulator::exec_E6_E7_EE_EF_out, &X86Emulator::dasm_E6_E7_EE_EF_out},
@@ -3819,7 +4392,7 @@ const X86Emulator::OpcodeImplementation X86Emulator::fns[0x100] = {
     /* ED */ {&X86Emulator::exec_E4_E5_EC_ED_in, &X86Emulator::dasm_E4_E5_EC_ED_in},
     /* EE */ {&X86Emulator::exec_E6_E7_EE_EF_out, &X86Emulator::dasm_E6_E7_EE_EF_out},
     /* EF */ {&X86Emulator::exec_E6_E7_EE_EF_out, &X86Emulator::dasm_E6_E7_EE_EF_out},
-    /* F0 */ {},
+    /* F0 */ {&X86Emulator::exec_F0_lock, &X86Emulator::dasm_F0_lock},
     /* F1 */ {},
     /* F2 */ {&X86Emulator::exec_F2_F3_repz_repnz, &X86Emulator::dasm_F2_F3_repz_repnz},
     /* F3 */ {&X86Emulator::exec_F2_F3_repz_repnz, &X86Emulator::dasm_F2_F3_repz_repnz},
@@ -4096,16 +4669,6 @@ const X86Emulator::OpcodeImplementation X86Emulator::fns_0F[0x100] = {
     /* 0FFF */ {},
 };
 
-X86Emulator::Overrides::Overrides() noexcept
-    : should_clear(true),
-      segment(Segment::NONE),
-      operand_size(false),
-      address_size(false),
-      wait(false),
-      lock(false),
-      repeat_nz(false),
-      repeat_z(false) {}
-
 std::string X86Emulator::Overrides::str() const {
   std::vector<const char*> tokens;
   const char* segment_name = this->overridden_segment_name();
@@ -4141,6 +4704,7 @@ void X86Emulator::Overrides::on_opcode_complete() {
   if (!this->should_clear) {
     this->should_clear = true;
   } else {
+    this->prefix_bytes = 0;
     this->segment = Segment::NONE;
     this->operand_size = false;
     this->address_size = false;
@@ -4233,14 +4797,14 @@ std::string X86Emulator::disassemble(
   size_t ret_bytes = 0;
   std::deque<std::string> ret_lines;
   auto branch_refs_it = s.branch_refs.lower_bound(start_address);
-  auto label_it = labels->lower_bound(start_address);
+  auto label_it = s.labels->lower_bound(start_address);
 
   for (auto line_it = lines.begin(); line_it != lines.end(); line_it = lines.find(line_it->second.second)) {
     uint32_t pc = line_it->first;
     std::string& line = line_it->second.first;
 
     // TODO: Deduplicate this functionality (label iteration + line assembly) across the emulator implementations
-    for (; label_it != labels->end() && label_it->first <= pc; label_it++) {
+    for (; label_it != s.labels->end() && label_it->first <= pc; label_it++) {
       std::string label;
       if (label_it->first != pc) {
         label = std::format("{}: // at {:08X} (misaligned)\n", label_it->second, label_it->first);
@@ -4289,11 +4853,11 @@ DisassembleResult X86Emulator::disassemble_structured(
   DisassembleResult res;
   while (!s.r.eof()) {
     auto& segment = res.segments.emplace_back();
-    segment.address = s.start_address + s.r.where();
+    size_t segment_offset = s.r.where();
+    segment.address = s.start_address + segment_offset;
     segment.disassembly = X86Emulator::disassemble_one(s);
     segment.size = (s.start_address + s.r.where()) - segment.address;
-    uint32_t segment_offset = segment.address - s.start_address;
-    for (auto it = s.imm_offsets.lower_bound(std::make_pair(segment.address, 0));
+    for (auto it = s.imm_offsets.lower_bound(std::make_pair(segment_offset, 0));
         (it != s.imm_offsets.end()) && (it->first < segment_offset + segment.size);
         it++) {
       segment.imm_offsets.emplace(std::make_pair(it->first - segment_offset, it->second));
@@ -4307,7 +4871,7 @@ DisassembleResult X86Emulator::disassemble_structured(
 void X86Emulator::import_state(FILE* stream) {
   uint8_t version = phosg::freadx<uint8_t>(stream);
   if (version > 2) {
-    throw std::runtime_error("unknown format version");
+    throw std::runtime_error("Unknown format version");
   }
   if (version >= 1) {
     this->behavior = phosg::freadx<Behavior>(stream);
@@ -4452,7 +5016,7 @@ static uint8_t xmm_register_num_for_name(const std::string& name) {
       ((name[0] != 'x') && (name[0] != 'X')) ||
       ((name[1] != 'm') && (name[1] != 'M')) ||
       ((name[2] != 'm') && (name[2] != 'M')) ||
-      (name[3] < '0') || (name[3] >= '7')) {
+      (name[3] < '0') || (name[3] > '7')) {
     return 0xFF;
   } else {
     return name[3] - '0';
@@ -4471,23 +5035,26 @@ static uint8_t segment_register_num_for_name(const std::string& name) {
   }
 }
 
-static uint8_t reg_num_for_node(const Expression::Node& node) {
+// Returns (register_num, is_32bit)
+static std::pair<uint8_t, bool> reg_num_for_node(const Expression::Node& node) {
   const auto* lookup_node = dynamic_cast<const Expression::EnvLookupNode*>(&node);
   if (lookup_node) {
     auto ret = int_register_num_for_name(lookup_node->name);
     if (ret.second == 4) {
-      return ret.first;
+      return std::make_pair(ret.first, true);
+    } else if (ret.second == 2) {
+      return std::make_pair(ret.first, false);
     }
   }
-  return 0xFF;
+  return std::make_pair(0xFF, false);
 }
 
-static std::pair<uint8_t, uint8_t> index_reg_info_for_node(const Expression::Node& node) {
-  // It must be (reg * scale) or (scale * reg). Returns (reg_num, scale), with both as 0xFF if the node structure
-  // isn't a scaled reg reference
+static std::tuple<uint8_t, uint8_t, bool> index_reg_info_for_node(const Expression::Node& node) {
+  // It must be (reg * scale) or (scale * reg). Returns (reg_num, scale, is_32bit), with both reg_num and scale as 0xFF
+  // if the node structure isn't a scaled reg reference
   const auto* mult_node = dynamic_cast<const Expression::BinaryOperatorNode*>(&node);
   if (!mult_node || (mult_node->type != Expression::BinaryOperatorNode::Type::MULTIPLY)) {
-    return std::make_pair(0xFF, 0xFF);
+    return std::make_tuple(0xFF, 0xFF, false);
   }
   const auto* const_node = dynamic_cast<const Expression::ConstantNode*>(mult_node->left.get());
   const auto* reg_node = mult_node->right.get();
@@ -4497,19 +5064,19 @@ static std::pair<uint8_t, uint8_t> index_reg_info_for_node(const Expression::Nod
   }
   if (!const_node) {
     // Neither side is a const expression
-    return std::make_pair(0xFF, 0xFF);
+    return std::make_tuple(0xFF, 0xFF, false);
   }
   int64_t value = const_node->value.is_int() ? const_node->value.as_int() : 0;
   if ((value != 1) && (value != 2) && (value != 4) && (value != 8)) {
     // The const node isn't an acceptable index value
-    return std::make_pair(0xFF, 0xFF);
+    return std::make_tuple(0xFF, 0xFF, false);
   }
-  uint8_t reg_num = reg_num_for_node(*reg_node);
+  auto [reg_num, is_32bit] = reg_num_for_node(*reg_node);
   if (reg_num == 0xFF) {
     // The reg node isn't a 32-bit integer register
-    return std::make_pair(0xFF, 0xFF);
+    return std::make_tuple(0xFF, 0xFF, false);
   }
-  return std::make_pair(reg_num, value);
+  return std::make_tuple(reg_num, value, is_32bit);
 }
 
 static bool is_const_expression(const Expression::Node& node) {
@@ -4550,7 +5117,7 @@ X86Emulator::Assembler::Argument::Argument(const std::string& input_text, bool r
     auto xmm_reg_match = xmm_register_num_for_name(text);
     if (xmm_reg_match != 0xFF) {
       this->reg_num = xmm_reg_match;
-      this->operand_size = 8;
+      this->operand_size = 16;
       this->type = Type::XMM_REGISTER;
       return;
     }
@@ -4606,7 +5173,7 @@ X86Emulator::Assembler::Argument::Argument(const std::string& input_text, bool r
   }
   if (text.starts_with("[") && text.ends_with("]")) {
     if (!text.ends_with("]")) {
-      throw std::invalid_argument("unterminated memory reference");
+      throw std::invalid_argument("Unterminated memory reference");
     }
 
     // The expression structure must consist of 1-3 of the following sub-expressions:
@@ -4630,8 +5197,8 @@ X86Emulator::Assembler::Argument::Argument(const std::string& input_text, bool r
     NodePtr expr = Expression::Node::parse(text.substr(1, text.size() - 2));
 
     std::function<void(NodePtr&, bool)> add_node = [this, &add_node](NodePtr& node, bool negated) -> void {
-      uint8_t node_reg_num = reg_num_for_node(*node);
-      auto [node_index_reg_num, node_index_scale] = index_reg_info_for_node(*node);
+      auto [node_reg_num, node_reg_is_32bit] = reg_num_for_node(*node);
+      auto [node_index_reg_num, node_index_scale, node_index_is_32bit] = index_reg_info_for_node(*node);
       if (is_const_expression(*node)) {
         if (this->int_value_expr) {
           throw std::logic_error("Constant node already discovered");
@@ -4642,9 +5209,15 @@ X86Emulator::Assembler::Argument::Argument(const std::string& input_text, bool r
         } else {
           this->int_value_expr = std::move(node);
         }
+
       } else if (node_reg_num != 0xFF) {
         if (negated) {
           throw std::runtime_error("Registers in memory references cannot be negated");
+        }
+        if (this->address_size == 0) {
+          this->address_size = node_reg_is_32bit ? 4 : 2;
+        } else if (this->address_size != (node_reg_is_32bit ? 4 : 2)) {
+          throw std::runtime_error("Mixed register widths in memory reference");
         }
         if ((this->reg_num != 0xFF) && (this->index_reg_num != 0xFF)) {
           throw std::runtime_error("Too many registers in memory reference");
@@ -4654,6 +5227,7 @@ X86Emulator::Assembler::Argument::Argument(const std::string& input_text, bool r
         } else {
           this->reg_num = node_reg_num;
         }
+
       } else if (node_index_reg_num != 0xFF) {
         if (negated) {
           throw std::runtime_error("Registers in memory references cannot be negated");
@@ -4661,8 +5235,14 @@ X86Emulator::Assembler::Argument::Argument(const std::string& input_text, bool r
         if (this->index_reg_num != 0xFF) {
           throw std::runtime_error("Too many index registers in memory reference");
         }
+        if (this->address_size == 0) {
+          this->address_size = node_index_is_32bit ? 4 : 2;
+        } else if (this->address_size != (node_index_is_32bit ? 4 : 2)) {
+          throw std::runtime_error("Mixed register widths in memory reference");
+        }
         this->index_reg_num = node_index_reg_num;
         this->index_scale = node_index_scale;
+
       } else {
         // It must be a binary operator (either + or -) with some non-const expression below it
         auto* base_binary_op = dynamic_cast<Expression::BinaryOperatorNode*>(node.get());
@@ -4679,13 +5259,24 @@ X86Emulator::Assembler::Argument::Argument(const std::string& input_text, bool r
     };
     add_node(expr, false);
 
+    if (this->address_size == 0) {
+      // TODO: Technically we could use 16-bit addressing if the disp value can be represented as a 16-bit integer, but
+      // this is probably exceedingly rare and not worth the complexity
+      this->address_size = 4;
+    } else if (this->address_size == 2) {
+      // In 16-bit addressing there can't be any index scaling, and only certain register combinations are supported
+      if (this->rm_type16() == 0xFF) {
+        throw std::runtime_error("Invalid 16-bit address expression");
+      }
+    }
+
     this->type = Type::MEMORY_REFERENCE;
     return;
 
   } else if (this->operand_size) {
     // An operand size is not required on a memory reference, but if an operand size is given, a memory reference must
     // follow it
-    throw std::invalid_argument("size specification not followed by memory reference");
+    throw std::invalid_argument("Size specification not followed by memory reference");
   }
 
   // Anything else
@@ -4745,6 +5336,61 @@ bool X86Emulator::Assembler::Argument::is_reg_ref() const {
       (this->type == Type::XMM_REGISTER));
 }
 
+uint8_t X86Emulator::Assembler::Argument::rm_type16() const {
+  if (this->index_scale > 1) {
+    return 0xFF;
+  }
+  switch (this->reg_num) {
+    case 3: // bx
+      if (this->index_reg_num == 6) { // si
+        return 0;
+      } else if (this->index_reg_num == 7) { // di
+        return 1;
+      } else if (this->index_reg_num == 0xFF) {
+        return 7;
+      }
+      break;
+    case 5: // bp
+      if (this->index_reg_num == 6) { // si
+        return 2;
+      } else if (this->index_reg_num == 7) { // di
+        return 3;
+      } else if (this->index_reg_num == 0xFF) {
+        return 6;
+      }
+      break;
+    case 6: // si
+      if (this->index_reg_num == 3) { // bx
+        return 0;
+      } else if (this->index_reg_num == 5) { // bp
+        return 2;
+      } else if (this->index_reg_num == 0xFF) {
+        return 4;
+      }
+      break;
+    case 7: // di
+      if (this->index_reg_num == 3) { // bx
+        return 1;
+      } else if (this->index_reg_num == 5) { // bp
+        return 3;
+      } else if (this->index_reg_num == 0xFF) {
+        return 5;
+      }
+      break;
+    case 0xFF: // Nothing
+      if (this->index_reg_num == 0xFF) {
+        return 6;
+      }
+  }
+  return 0xFF; // Not valid 16-bit r/m
+}
+
+static bool is_prefix_token(const std::string& s) {
+  static const std::set<std::string> prefixes{
+      "cs", "ds", "es", "fs", "gs", "ss", "lock", "rep", "repe", "repz", "repne", "repnz"};
+  return prefixes.count(s);
+}
+
 AssembleResult X86Emulator::Assembler::assemble(
     const std::string& text, std::function<std::string(const std::string&)> get_include) {
   std::string effective_text = text;
@@ -4780,7 +5426,7 @@ AssembleResult X86Emulator::Assembler::assemble(
       si.label_names.swap(current_line_labels);
       for (const auto& label_name : si.label_names) {
         if (!this->label_si_indexes.emplace(label_name, this->stream.size() - 1).second) {
-          throw std::runtime_error("duplicate label name: " + label_name);
+          throw std::runtime_error("Duplicate label name: " + label_name);
         }
       }
       size_t space_pos = line.find(' ');
@@ -4809,8 +5455,22 @@ AssembleResult X86Emulator::Assembler::assemble(
         } else if ((si.op_name == ".include") || (si.op_name == ".binary")) {
           si.args.emplace_back(line, true);
         } else {
-          for (const auto& arg : phosg::split_context(line, ',')) {
-            si.args.emplace_back(arg);
+          while (is_prefix_token(si.op_name)) {
+            si.prefix_names.emplace_back(std::move(si.op_name));
+            size_t space_pos = line.find(' ');
+            if (space_pos != std::string::npos) {
+              si.op_name = line.substr(0, space_pos);
+              line = line.substr(space_pos + 1);
+              phosg::strip_leading_whitespace(line);
+            } else {
+              si.op_name = std::move(line);
+              break;
+            }
+          }
+          if (!line.empty()) {
+            for (const auto& arg : phosg::split_context(line, ',')) {
+              si.args.emplace_back(arg);
+            }
           }
         }
       }
@@ -4819,7 +5479,7 @@ AssembleResult X86Emulator::Assembler::assemble(
         si.check_arg_types({T::RAW});
         const std::string& inc_name = si.args[0].raw_data;
         if (!get_include) {
-          throw std::runtime_error("includes are not available");
+          throw std::runtime_error("Includes are not available");
         }
         std::string contents;
         try {
@@ -4828,7 +5488,7 @@ AssembleResult X86Emulator::Assembler::assemble(
           try {
             si.assembled_data = get_include(inc_name);
           } catch (const std::exception& e) {
-            throw std::runtime_error(std::format("failed to get include data for {}: {}", inc_name, e.what()));
+            throw std::runtime_error(std::format("Failed to get include data for {}: {}", inc_name, e.what()));
           }
           this->includes_cache.emplace(inc_name, si.assembled_data);
         }
@@ -4836,30 +5496,30 @@ AssembleResult X86Emulator::Assembler::assemble(
 
       } else if (si.op_name == ".label") {
         if (si.args.size() != 2) {
-          throw std::runtime_error("incorrect argument count in .label directive");
+          throw std::runtime_error("Incorrect argument count in .label directive");
         }
         const auto& name_arg = si.args[0];
         if ((name_arg.type != Argument::Type::IMMEDIATE) || !name_arg.int_value_expr) {
-          throw std::runtime_error("invalid name in .label directive");
+          throw std::runtime_error("Invalid name in .label directive");
         }
         const auto* lookup_node = dynamic_cast<const Expression::EnvLookupNode*>(name_arg.int_value_expr.get());
         if (!lookup_node) {
-          throw std::runtime_error("invalid name in .label directive");
+          throw std::runtime_error("Invalid name in .label directive");
         }
         const auto& value_arg = si.args[1];
         if (value_arg.type != Argument::Type::IMMEDIATE) {
-          throw std::runtime_error("missing or invalid address in .label directive");
+          throw std::runtime_error("Missing or invalid address in .label directive");
         }
         this->fixed_labels.emplace(lookup_node->name, this->resolve_immediate(value_arg, true));
         si.op_name.clear();
 
       } else if (si.op_name == ".assert") {
         if (si.args.size() != 1) {
-          throw std::runtime_error("incorrect argument count in .assert directive");
+          throw std::runtime_error("Incorrect argument count in .assert directive");
         }
         auto& arg = si.args[0];
         if ((arg.type != Argument::Type::IMMEDIATE) || !arg.int_value_expr) {
-          throw std::runtime_error("invalid name in .assert directive");
+          throw std::runtime_error("Invalid name in .assert directive");
         }
         this->assertions.emplace_back(Assertion{.line_num = si.line_num, .expr = std::move(arg.int_value_expr)});
         si.op_name.clear();
@@ -4878,7 +5538,7 @@ AssembleResult X86Emulator::Assembler::assemble(
     si.label_names.swap(current_line_labels);
     for (const auto& label_name : si.label_names) {
       if (!this->label_si_indexes.emplace(label_name, this->stream.size() - 1).second) {
-        throw std::runtime_error("duplicate label name: " + label_name);
+        throw std::runtime_error("Duplicate label name: " + label_name);
       }
     }
   }
@@ -4886,11 +5546,11 @@ AssembleResult X86Emulator::Assembler::assemble(
   // Assemble the stream once without the labels ready, to get a baseline for the assembled code if all branches use
   // the largest opcode sizes
   size_t offset = 0;
-  size_t fixed_address = 0;
+  size_t fixed_address = this->start_address;
   size_t offset_since_fixed_address = 0;
   for (auto& si : this->stream) {
     si.offset = offset;
-    if (!si.fixed_address) {
+    if (si.fixed_address < 0) {
       si.address = fixed_address + offset_since_fixed_address;
     } else {
       fixed_address = si.fixed_address;
@@ -4907,10 +5567,11 @@ AssembleResult X86Emulator::Assembler::assemble(
       }
       try {
         phosg::StringWriter w;
+        this->encode_prefixes(w, si);
         (this->*fn)(w, si);
         si.assembled_data = std::move(w.str());
         if (si.assembled_data.size() == 0) {
-          throw std::runtime_error("assembler produced no output");
+          throw std::runtime_error("Assembler produced no output");
         }
       } catch (const std::exception& e) {
         throw std::runtime_error(std::format("(line {}) {}", si.line_num, e.what()));
@@ -4926,12 +5587,12 @@ AssembleResult X86Emulator::Assembler::assemble(
   bool any_opcode_changed_size = true;
   while (any_opcode_changed_size) {
     offset = 0;
-    fixed_address = 0;
+    fixed_address = this->start_address;
     offset_since_fixed_address = 0;
     any_opcode_changed_size = false;
     for (auto& si : this->stream) {
       si.offset = offset;
-      if (!si.fixed_address) {
+      if (si.fixed_address < 0) {
         si.address = fixed_address + offset_since_fixed_address;
       } else {
         fixed_address = si.fixed_address;
@@ -4941,28 +5602,29 @@ AssembleResult X86Emulator::Assembler::assemble(
 
       if (si.any_arg_has_code_delta()) {
         if (si.op_name.empty()) {
-          throw std::logic_error("blank or directive stream item has code delta");
+          throw std::logic_error("Blank or directive stream item has code delta");
         }
         try {
           auto fn = this->assemble_functions.at(si.op_name);
           phosg::StringWriter w;
+          this->encode_prefixes(w, si);
           (this->*fn)(w, si);
           if (w.size() == 0) {
-            throw std::runtime_error("assembler produced no output");
+            throw std::runtime_error("Assembler produced no output");
           }
           any_opcode_changed_size |= (w.size() != si.assembled_data.size());
           if (!si.assembled_data.empty() && (w.size() > si.assembled_data.size())) {
             // Allow a jmp opcode to become long, but don't allow it to ever become short again. This prevents
             // pathological cases where two jmps can alternate which is short and which is long forever.
             if (!si.allow_short_jmp) {
-              throw std::logic_error("assembler produced longer output on subsequent pass");
+              throw std::logic_error("Assembler produced longer output on subsequent pass");
             } else {
               si.allow_short_jmp = false;
             }
           }
           si.assembled_data = std::move(w.str());
         } catch (const std::exception& e) {
-          throw std::runtime_error(std::format("(line {}) {}", si.line_num, e.what()));
+          throw std::runtime_error(std::format("(line {}) (second pass) {}", si.line_num, e.what()));
         }
       }
       offset += si.assembled_data.size();
@@ -4990,7 +5652,7 @@ AssembleResult X86Emulator::Assembler::assemble(
     }
   }
   if (!assert_failure_messages.empty()) {
-    throw std::runtime_error("one or more assertions failed:\n" + phosg::join(assert_failure_messages, "\n"));
+    throw std::runtime_error("One or more assertions failed:\n" + phosg::join(assert_failure_messages, "\n"));
   }
 
   // Generate the assembled code
@@ -5005,7 +5667,7 @@ AssembleResult X86Emulator::Assembler::assemble(
   }
   for (const auto& it : this->fixed_labels) {
     if (!ret.label_addresses.emplace(it.first, it.second).second) {
-      throw std::runtime_error("duplicate label name (fixed/inline): " + it.first);
+      throw std::runtime_error("Duplicate label name (fixed/inline): " + it.first);
     }
   }
   ret.metadata_keys = std::move(this->metadata_keys);
@@ -5045,14 +5707,14 @@ std::string X86Emulator::Assembler::StreamItem::str() const {
 
 void X86Emulator::Assembler::StreamItem::check_arg_types(std::initializer_list<Argument::Type> types) const {
   if (types.size() > this->args.size()) {
-    throw std::invalid_argument("not enough arguments");
+    throw std::invalid_argument("Not enough arguments");
   } else if (types.size() < this->args.size()) {
-    throw std::invalid_argument("too many arguments");
+    throw std::invalid_argument("Too many arguments");
   }
   size_t z = 0;
   for (Argument::Type type : types) {
     if (!(this->args[z].type & type)) {
-      throw std::invalid_argument(std::format("incorrect type for argument {}", z));
+      throw std::invalid_argument(std::format("Incorrect type for argument {}", z));
     }
     z++;
   }
@@ -5060,14 +5722,14 @@ void X86Emulator::Assembler::StreamItem::check_arg_types(std::initializer_list<A
 
 void X86Emulator::Assembler::StreamItem::check_arg_operand_sizes(std::initializer_list<uint8_t> sizes) const {
   if (sizes.size() < this->args.size()) {
-    throw std::invalid_argument("not enough arguments");
+    throw std::invalid_argument("Not enough arguments");
   } else if (sizes.size() > this->args.size()) {
-    throw std::invalid_argument("too many arguments");
+    throw std::invalid_argument("Too many arguments");
   }
   size_t z = 0;
   for (uint8_t size : sizes) {
     if ((size != 0xFF) && (this->args[z].operand_size != 0) && (this->args[z].operand_size != size)) {
-      throw std::invalid_argument(std::format("incorrect operand size for argument {} (expected {}, received {})",
+      throw std::invalid_argument(std::format("Incorrect operand size for argument {} (expected {}, received {})",
           z, size, this->args[z].operand_size));
     }
     z++;
@@ -5076,18 +5738,18 @@ void X86Emulator::Assembler::StreamItem::check_arg_operand_sizes(std::initialize
 
 void X86Emulator::Assembler::StreamItem::check_arg_fixed_registers(std::initializer_list<uint8_t> reg_nums) const {
   if (reg_nums.size() < this->args.size()) {
-    throw std::invalid_argument("not enough arguments");
+    throw std::invalid_argument("Not enough arguments");
   } else if (reg_nums.size() > this->args.size()) {
-    throw std::invalid_argument("too many arguments");
+    throw std::invalid_argument("Too many arguments");
   }
   size_t z = 0;
   for (uint8_t reg_num : reg_nums) {
     if (reg_num != 0xFF) {
       if (this->args[z].type != T::INT_REGISTER) {
-        throw std::invalid_argument(std::format("argument {} must be a register", z));
+        throw std::invalid_argument(std::format("Argument {} must be a register", z));
       }
       if (this->args[z].reg_num != reg_num) {
-        throw std::invalid_argument(std::format("incorrect register for argument {}", z));
+        throw std::invalid_argument(std::format("Incorrect register for argument {}", z));
       }
     }
     z++;
@@ -5097,14 +5759,14 @@ void X86Emulator::Assembler::StreamItem::check_arg_fixed_registers(std::initiali
 void X86Emulator::Assembler::StreamItem::check_arg_is_st(size_t arg_num, uint8_t which) const {
   const auto& arg = this->args[arg_num];
   if ((arg.type != T::FLOAT_REGISTER) || (arg.reg_num != which)) {
-    throw std::runtime_error(std::format("argument {} must be st0", arg_num));
+    throw std::runtime_error(std::format("Argument {} must be st0", arg_num));
   }
 }
 
 uint8_t X86Emulator::Assembler::StreamItem::require_16_or_32(phosg::StringWriter& w, size_t max_args) const {
   uint8_t operand_size = this->resolve_operand_size(w, max_args);
   if ((operand_size != 2) && (operand_size != 4)) {
-    throw std::runtime_error("invalid operand size");
+    throw std::runtime_error("Invalid operand size");
   }
   return operand_size;
 }
@@ -5112,7 +5774,7 @@ uint8_t X86Emulator::Assembler::StreamItem::require_16_or_32(phosg::StringWriter
 uint8_t X86Emulator::Assembler::StreamItem::require_arg_16_or_32(size_t arg_index) const {
   uint8_t operand_size = this->args[arg_index].operand_size;
   if ((operand_size != 2) && (operand_size != 4)) {
-    throw std::runtime_error("invalid operand size");
+    throw std::runtime_error("Invalid operand size");
   }
   return operand_size;
 }
@@ -5120,7 +5782,7 @@ uint8_t X86Emulator::Assembler::StreamItem::require_arg_16_or_32(size_t arg_inde
 uint8_t X86Emulator::Assembler::StreamItem::require_arg_32_or_64(size_t arg_index) const {
   uint8_t operand_size = this->args[arg_index].operand_size;
   if ((operand_size != 4) && (operand_size != 8)) {
-    throw std::runtime_error("invalid operand size");
+    throw std::runtime_error("Invalid operand size");
   }
   return operand_size;
 }
@@ -5128,12 +5790,13 @@ uint8_t X86Emulator::Assembler::StreamItem::require_arg_32_or_64(size_t arg_inde
 uint8_t X86Emulator::Assembler::StreamItem::require_arg_16_or_32_or_64(size_t arg_index) const {
   uint8_t operand_size = this->args[arg_index].operand_size;
   if ((operand_size != 2) && (operand_size != 4) && (operand_size != 8)) {
-    throw std::runtime_error("invalid operand size");
+    throw std::runtime_error("Invalid operand size");
   }
   return operand_size;
 }
 
-uint8_t X86Emulator::Assembler::StreamItem::resolve_operand_size(phosg::StringWriter& w, size_t max_args) const {
+uint8_t X86Emulator::Assembler::StreamItem::resolve_operand_size(
+    phosg::StringWriter& w, size_t max_args, uint8_t default_size) const {
   uint8_t operand_size = 0;
   size_t num_args = max_args ? std::min<size_t>(max_args, this->args.size()) : this->args.size();
   for (size_t z = 0; z < num_args; z++) {
@@ -5142,12 +5805,16 @@ uint8_t X86Emulator::Assembler::StreamItem::resolve_operand_size(phosg::StringWr
       if (operand_size == 0) {
         operand_size = arg.operand_size;
       } else if (operand_size != arg.operand_size) {
-        throw std::runtime_error(std::format("conflicting operand sizes in argument {} (arg: {}, pre: {})", z, arg.operand_size, operand_size));
+        throw std::runtime_error(std::format("Conflicting operand sizes in argument {} (arg: {}, pre: {})", z, arg.operand_size, operand_size));
       }
     }
   }
   if (operand_size == 0) {
-    throw std::runtime_error("cannot determine operand size");
+    if (default_size != 0) {
+      operand_size = default_size;
+    } else {
+      throw std::runtime_error("Cannot determine operand size");
+    }
   }
   if (operand_size == 2) {
     w.put_u8(0x66);
@@ -5157,13 +5824,13 @@ uint8_t X86Emulator::Assembler::StreamItem::resolve_operand_size(phosg::StringWr
 
 uint8_t X86Emulator::Assembler::StreamItem::get_size_mnemonic_suffix(const std::string& base_name) const {
   if (!this->op_name.starts_with(base_name)) {
-    throw std::runtime_error("invalid opcode name");
+    throw std::runtime_error("Invalid opcode name");
   }
   if (this->op_name == base_name) {
     return 0;
   }
   if (this->op_name.size() != base_name.size() + 1) {
-    throw std::runtime_error("invalid opcode suffix");
+    throw std::runtime_error("Invalid opcode suffix");
   }
   if (this->op_name[base_name.size()] == 'b') {
     return 1;
@@ -5172,20 +5839,20 @@ uint8_t X86Emulator::Assembler::StreamItem::get_size_mnemonic_suffix(const std::
   } else if (this->op_name[base_name.size()] == 'd') {
     return 4;
   } else {
-    throw std::runtime_error("invalid opcode suffix");
+    throw std::runtime_error("Invalid opcode suffix");
   }
 }
 
 uint8_t X86Emulator::Assembler::StreamItem::require_size_mnemonic_suffix(
     phosg::StringWriter& w, const std::string& base_name) const {
   if (!this->op_name.starts_with(base_name)) {
-    throw std::runtime_error("invalid opcode name");
+    throw std::runtime_error("Invalid opcode name");
   }
   if (this->op_name == base_name) {
-    throw std::runtime_error(base_name + " should not be used directly; use b/w/d suffix to specify size");
+    throw std::runtime_error(std::format("{} should not be used directly; use b/w/d suffix to specify size", base_name));
   }
   if (this->op_name.size() != base_name.size() + 1) {
-    throw std::runtime_error("invalid opcode suffix");
+    throw std::runtime_error("Invalid opcode suffix");
   }
   if (this->op_name[base_name.size()] == 'b') {
     return 1;
@@ -5195,7 +5862,7 @@ uint8_t X86Emulator::Assembler::StreamItem::require_size_mnemonic_suffix(
   } else if (this->op_name[base_name.size()] == 'd') {
     return 4;
   } else {
-    throw std::runtime_error("invalid opcode suffix");
+    throw std::runtime_error("Invalid opcode suffix");
   }
 }
 
@@ -5223,11 +5890,37 @@ void X86Emulator::Assembler::encode_imm(phosg::StringWriter& w, uint64_t value, 
       w.put_u64l(value);
       break;
     default:
-      throw std::runtime_error("invalid operand size");
+      throw std::runtime_error("Invalid operand size");
   }
 }
 
-void X86Emulator::Assembler::encode_segment_override(phosg::StringWriter& w, const Argument& mem_ref) const {
+void X86Emulator::Assembler::encode_prefixes(phosg::StringWriter& w, const StreamItem& si) const {
+  for (const auto& prefix : si.prefix_names) {
+    if (prefix == "cs") {
+      w.put_u8(0x2E);
+    } else if (prefix == "ds") {
+      w.put_u8(0x3E);
+    } else if (prefix == "es") {
+      w.put_u8(0x26);
+    } else if (prefix == "fs") {
+      w.put_u8(0x64);
+    } else if (prefix == "gs") {
+      w.put_u8(0x65);
+    } else if (prefix == "ss") {
+      w.put_u8(0x36);
+    } else if (prefix == "lock") {
+      w.put_u8(0xF0);
+    } else if (prefix == "repnz" || prefix == "repne") {
+      w.put_u8(0xF2);
+    } else if (prefix == "rep" || prefix == "repz" || prefix == "repe") {
+      w.put_u8(0xF3);
+    } else {
+      throw std::runtime_error("Invalid repeat opcode");
+    }
+  }
+}
+
+void X86Emulator::Assembler::encode_mem_overrides(phosg::StringWriter& w, const Argument& mem_ref) const {
   switch (mem_ref.segment_reg_num) {
     case 0: // cs
       w.put_u8(0x2E);
@@ -5252,18 +5945,21 @@ void X86Emulator::Assembler::encode_segment_override(phosg::StringWriter& w, con
     default:
       throw std::logic_error("Invalid segment register number");
   }
+  if (mem_ref.address_size == 2) {
+    w.put_u8(0x67);
+  }
 }
 
 void X86Emulator::Assembler::encode_rm(phosg::StringWriter& w, const Argument& mem_ref, const Argument& reg_ref) const {
   if (!reg_ref.is_reg_ref()) {
-    throw std::runtime_error("invalid r/m register field");
+    throw std::runtime_error("Invalid r/m register field");
   }
   this->encode_rm(w, mem_ref, reg_ref.reg_num);
 }
 
 void X86Emulator::Assembler::encode_rm(phosg::StringWriter& w, const Argument& arg, uint8_t op_type) const {
   if (!(arg.type & T::MEM_OR_REG)) {
-    throw std::runtime_error("invalid r/m memory reference field");
+    throw std::runtime_error("Invalid r/m memory reference field");
   }
   // The r/m byte is like TTNNNBBB, where:
   //   T = type
@@ -5278,90 +5974,141 @@ void X86Emulator::Assembler::encode_rm(phosg::StringWriter& w, const Argument& a
 
   } else if (arg.type == T::MEMORY_REFERENCE) {
     int64_t disp32 = this->resolve_immediate(arg);
-    uint8_t disp_type;
-    if (disp32 == 0) {
-      disp_type = 0x00;
-    } else if (can_encode_as_int8(disp32)) {
-      disp_type = 0x40;
-    } else {
-      disp_type = 0x80;
-    }
 
-    if ((arg.index_scale == 0) && (arg.reg_num == 0xFF)) {
-      // Just [DISP] - always disp32
-      w.put_u8(0x05 | param); // rm
-      disp_type = 0x80;
+    if (arg.address_size == 2) {
+      uint8_t rm_type16 = arg.rm_type16();
+      if (rm_type16 > 7) {
+        throw std::logic_error("16-bit address was valid during parsing but not during encoding");
+      }
 
-    } else if (!arg.index_scale) {
-      // [REG] or [REG + DISP]
-      if (arg.reg_num == 4) {
-        // [esp] or [esp + DISP] - need scaled index byte
-        w.put_u8(disp_type | param | 0x04); // rm
-        w.put_u8(0x24); // sib (esp, no index reg)
+      uint8_t disp_type;
+      if (disp32 == 0) {
+        disp_type = 0x00;
+      } else if (can_encode_as_int8(disp32)) {
+        disp_type = 0x40;
+      } else if (can_encode_as_int16(disp32)) {
+        disp_type = 0x80;
       } else {
-        // Force a disp8 byte if reg_num is 5 (ebp) since there's no encoding for just [ebp]
-        if (arg.reg_num == 5 && disp_type == 0x00) {
+        throw std::runtime_error("Displacement value is not encodable in 16-bit addressing mode");
+      }
+
+      if ((arg.index_scale == 0) && (arg.reg_num == 0xFF)) { // Just [DISP] (always disp16)
+        w.put_u8(0x06 | param);
+        disp_type = 0x80;
+      } else { // [REG] or [REG + DISP]
+        // Force a disp8 byte if rm_type16 is 6 (bp) since there's no encoding for just [bp]
+        if ((rm_type16 == 6) && (disp_type == 0x00)) {
           disp_type = 0x40;
         }
-        w.put_u8(disp_type | param | (arg.reg_num & 0x07)); // rm
+        w.put_u8(disp_type | param | rm_type16);
+      }
+
+      if (disp_type == 0x40) {
+        w.put_u8(disp32); // disp8
+      } else if (disp_type == 0x80) {
+        w.put_u16l(disp32); // disp16
+      }
+
+    } else if (arg.address_size == 4) {
+      uint8_t disp_type;
+      if (disp32 == 0) {
+        disp_type = 0x00;
+      } else if (can_encode_as_int8(disp32)) {
+        disp_type = 0x40;
+      } else {
+        disp_type = 0x80;
+      }
+
+      if ((arg.index_scale == 0) && (arg.reg_num == 0xFF)) {
+        // Just [DISP] - always disp32
+        w.put_u8(0x05 | param); // rm
+        disp_type = 0x80;
+
+      } else if (!arg.index_scale) {
+        // [REG] or [REG + DISP]
+        if (arg.reg_num == 4) {
+          // [esp] or [esp + DISP] - need scaled index byte
+          w.put_u8(disp_type | param | 0x04); // rm
+          w.put_u8(0x24); // sib (esp, no index reg)
+        } else {
+          // Force a disp8 byte if reg_num is 5 (ebp) since there's no encoding for just [ebp]
+          if (arg.reg_num == 5 && disp_type == 0x00) {
+            disp_type = 0x40;
+          }
+          w.put_u8(disp_type | param | (arg.reg_num & 0x07)); // rm
+        }
+
+      } else if ((arg.reg_num == 0xFF) && (arg.index_scale == 1)) {
+        // [REG] or [REG + DISP], but with REG as a scale register for some reason - encode it as above
+        if (arg.index_reg_num == 4) {
+          w.put_u8(disp_type | param | 0x04);
+          w.put_u8(0x24);
+        } else {
+          if (arg.index_reg_num == 5 && disp_type == 0x00) {
+            disp_type = 0x40;
+          }
+          w.put_u8(disp_type | param | (arg.index_reg_num & 0x07)); // rm
+        }
+
+      } else {
+        // ESP can't be used as an index register, but we can switch it for the base register if scale is 1
+        uint8_t base_reg = arg.reg_num;
+        uint8_t index_reg = arg.index_reg_num;
+        if (index_reg == 4) {
+          if ((base_reg != 4) && (arg.index_scale == 1)) {
+            uint8_t t = base_reg;
+            base_reg = index_reg;
+            index_reg = t;
+          } else {
+            throw std::runtime_error("esp cannot be used as a scaled index register");
+          }
+        }
+
+        uint8_t scale_type;
+        switch (arg.index_scale) {
+          case 1:
+            scale_type = 0x00;
+            break;
+          case 2:
+            scale_type = 0x40;
+            break;
+          case 4:
+            scale_type = 0x80;
+            break;
+          case 8:
+            scale_type = 0xC0;
+            break;
+          default:
+            throw std::runtime_error("Invalid scale size");
+        }
+
+        // Force a disp8 byte if reg_num is 5 (ebp) since there's no encoding for just [ebp]
+        if (base_reg == 5 && disp_type == 0x00) {
+          disp_type = 0x40;
+        }
+
+        if (base_reg == 0xFF) {
+          // [DISP + INDEX * SCALE] case (no BASE)
+          base_reg = 5;
+          disp_type = 0x80;
+          w.put_u8(param | 0x04); // rm
+        } else {
+          w.put_u8(disp_type | param | 0x04); // rm
+        }
+        w.put_u8(scale_type | ((index_reg << 3) & 0x38) | base_reg); // sib
+      }
+
+      if (disp_type == 0x40) {
+        w.put_u8(disp32); // disp8
+      } else if (disp_type == 0x80) {
+        w.put_u32l(disp32); // disp32
       }
 
     } else {
-      // ESP can't be used as an index register, but we can switch it for the base register if scale is 1
-      uint8_t base_reg = arg.reg_num;
-      uint8_t index_reg = arg.index_reg_num;
-      if (index_reg == 4) {
-        if ((base_reg != 4) && (arg.index_scale == 1)) {
-          uint8_t t = base_reg;
-          base_reg = index_reg;
-          index_reg = t;
-        } else {
-          throw std::runtime_error("esp cannot be used as a scaled index register");
-        }
-      }
-
-      uint8_t scale_type;
-      switch (arg.index_scale) {
-        case 1:
-          scale_type = 0x00;
-          break;
-        case 2:
-          scale_type = 0x40;
-          break;
-        case 4:
-          scale_type = 0x80;
-          break;
-        case 8:
-          scale_type = 0xC0;
-          break;
-        default:
-          throw std::runtime_error("invalid scale size");
-      }
-
-      // Force a disp8 byte if reg_num is 5 (ebp) since there's no encoding for just [ebp]
-      if (base_reg == 5 && disp_type == 0x00) {
-        disp_type = 0x40;
-      }
-
-      if (base_reg == 0xFF) {
-        // [DISP + INDEX * SCALE] case (no BASE)
-        base_reg = 5;
-        disp_type = 0x80;
-        w.put_u8(param | 0x04); // rm
-      } else {
-        w.put_u8(disp_type | param | 0x04); // rm
-      }
-      w.put_u8(scale_type | ((index_reg << 3) & 0x38) | base_reg); // sib
+      throw std::runtime_error("Invalid address size");
     }
-
-    if (disp_type == 0x40) {
-      w.put_u8(disp32); // disp8
-    } else if (disp_type == 0x80) {
-      w.put_u32(disp32); // disp32
-    }
-
   } else {
-    throw std::runtime_error("invalid argument type");
+    throw std::runtime_error("Invalid argument type");
   }
 }
 
@@ -5378,7 +6125,7 @@ void X86Emulator::Assembler::asm_aaa_aas_aad_aam(phosg::StringWriter& w, StreamI
     w.put_u8(0xD5);
     w.put_u8(0x0A);
   } else {
-    throw std::logic_error("invalid opcode name");
+    throw std::logic_error("Invalid opcode name");
   }
 }
 
@@ -5389,10 +6136,10 @@ uint8_t find_mnemonic(const std::array<const char* const, Max>& names, const std
       return z;
     }
   }
-  throw std::runtime_error("unknown opcode");
+  throw std::runtime_error("Unknown opcode");
 }
 
-uint8_t condition_code_for_mnemonic(const std::string& mnemonic) {
+uint8_t condition_code_for_mnemonic(std::string_view mnemonic) {
   if (mnemonic == "o") {
     return 0x00;
   } else if (mnemonic == "no") {
@@ -5426,7 +6173,7 @@ uint8_t condition_code_for_mnemonic(const std::string& mnemonic) {
   } else if (mnemonic == "nle" || mnemonic == "g") {
     return 0x0F;
   } else {
-    throw std::runtime_error("unknown condition code mnemonic");
+    throw std::runtime_error("Unknown condition code mnemonic");
   }
 }
 
@@ -5435,6 +6182,9 @@ void X86Emulator::Assembler::asm_add_or_adc_sbb_and_sub_xor_cmp(phosg::StringWri
 
   uint8_t subopcode = find_mnemonic(integer_math_opcode_names, si.op_name);
   uint8_t operand_size = si.resolve_operand_size(w);
+  if (operand_size > 4) {
+    throw std::runtime_error("Invalid operand size");
+  }
 
   if (si.args[1].type == T::IMMEDIATE) {
     int64_t value = this->resolve_immediate(si.args[1]);
@@ -5450,17 +6200,17 @@ void X86Emulator::Assembler::asm_add_or_adc_sbb_and_sub_xor_cmp(phosg::StringWri
           w.put_u8(value);
           break;
         case 2:
-          w.put_u16(value);
+          w.put_u16l(value);
           break;
         case 4:
-          w.put_u32(value);
+          w.put_u32l(value);
           break;
         default:
-          throw std::runtime_error("invalid operand size");
+          throw std::runtime_error("Invalid operand size");
       }
     } else {
       // <op> r/m, imm
-      this->encode_segment_override(w, si.args[0]);
+      this->encode_mem_overrides(w, si.args[0]);
       bool use_imm8 = can_encode_as_int8(value);
       w.put_u8(0x80 | ((operand_size > 1) ? (use_imm8 ? 3 : 1) : 0));
       this->encode_rm(w, si.args[0], subopcode);
@@ -5469,11 +6219,11 @@ void X86Emulator::Assembler::asm_add_or_adc_sbb_and_sub_xor_cmp(phosg::StringWri
   } else {
     // <op> r/m, r OR <op> r, r/m
     if (!si.args[1].is_reg_ref()) {
-      this->encode_segment_override(w, si.args[1]);
+      this->encode_mem_overrides(w, si.args[1]);
       w.put_u8((subopcode << 3) | ((operand_size > 1) ? 0x03 : 0x02));
       this->encode_rm(w, si.args[1], si.args[0]);
     } else {
-      this->encode_segment_override(w, si.args[0]);
+      this->encode_mem_overrides(w, si.args[0]);
       w.put_u8((subopcode << 3) | ((operand_size > 1) ? 0x01 : 0x00));
       this->encode_rm(w, si.args[0], si.args[1]);
     }
@@ -5489,7 +6239,7 @@ void X86Emulator::Assembler::asm_amx_adx(phosg::StringWriter& w, StreamItem& si)
 void X86Emulator::Assembler::asm_bsf_bsr(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({T::INT_REGISTER, T::MEM_OR_IREG});
   si.require_16_or_32(w);
-  this->encode_segment_override(w, si.args[1]);
+  this->encode_mem_overrides(w, si.args[1]);
   w.put_u8(0x0F);
   w.put_u8(0xBC | (si.op_name == "bsr"));
   this->encode_rm(w, si.args[1], si.args[0]);
@@ -5508,7 +6258,7 @@ void X86Emulator::Assembler::asm_bt_bts_btr_btc(phosg::StringWriter& w, StreamIt
   uint8_t subopcode = find_mnemonic(bit_test_opcode_names, si.op_name);
 
   si.require_16_or_32(w);
-  this->encode_segment_override(w, si.args[0]);
+  this->encode_mem_overrides(w, si.args[0]);
   w.put_u8(0x0F);
   if (si.args[1].type == T::IMMEDIATE) {
     w.put_u8(0xBA);
@@ -5520,16 +6270,26 @@ void X86Emulator::Assembler::asm_bt_bts_btr_btc(phosg::StringWriter& w, StreamIt
   }
 }
 
-uint32_t X86Emulator::Assembler::compute_branch_target_from_arg0(const StreamItem& si) const {
+uint32_t X86Emulator::Assembler::compute_branch_target_from_arg0(const StreamItem& si, size_t long_form_size) const {
   const auto& arg = si.args[0];
 
   // We assume there will be a code delta on subsequent passes (this will be true for most branches) so we
   // unconditionally set this flag here. Even if it's e.g. `jmp +0x20`, it's harmless to reassemble it on later passes.
   arg.has_code_delta = true;
 
-  // On first pass, we can't know the correct delta, so just pick a far-away address to get the largest opcode size.
+  // On first pass, we can't know the correct delta, so if the opcode has a long form, pick a far-away address to get
+  // the largest opcode size. If it doesn't have a long form, pick a delta of zero so the first pass will succeed; if
+  // the target is actually too far away, it will fail (as it should) on the second pass.
   if (si.assembled_data.empty()) {
-    return si.address ^ 0x80000000;
+    if (long_form_size == 4) {
+      return si.address ^ 0x80000000;
+    } else if (long_form_size == 2) {
+      return (si.address & 0x0000FFFF) ^ 0x8000;
+    } else if (long_form_size == 0) {
+      return si.address;
+    } else {
+      throw std::logic_error("Invalid jump opcode long form size");
+    }
   }
 
   if (arg.type == T::IMMEDIATE) {
@@ -5547,7 +6307,7 @@ uint32_t X86Emulator::Assembler::compute_branch_target_from_arg0(const StreamIte
     }
 
   } else {
-    throw std::logic_error("static branch delta must come from BRANCH_TARGET or IMMEDIATE argument");
+    throw std::logic_error("Static branch delta must come from BRANCH_TARGET or IMMEDIATE argument");
   }
 }
 
@@ -5598,32 +6358,43 @@ int64_t X86Emulator::Assembler::resolve_immediate(const Argument& arg, bool is_l
 }
 
 void X86Emulator::Assembler::asm_call_jmp(phosg::StringWriter& w, StreamItem& si) const {
-  bool is_call = (si.op_name == "call");
+  bool is_call = si.op_name.starts_with("call");
+  bool is_16bit = (si.op_name.ends_with('w') || si.op_name.ends_with("16"));
 
   if (si.arg_types_match({T::IMMEDIATE})) {
-    uint32_t target = this->compute_branch_target_from_arg0(si);
-    uint32_t short_delta = target - (si.address + 2);
-    uint32_t long_delta = target - (si.address + 5);
-    if (is_call) {
-      // There is no short form of the call opcode
-      w.put_u8(0xE8);
-      w.put_u32l(long_delta);
-    } else if (si.allow_short_jmp && (short_delta == phosg::sign_extend<uint32_t, uint8_t>(short_delta))) {
+    uint32_t target = this->compute_branch_target_from_arg0(si, is_16bit ? 2 : 4);
+    uint32_t short_delta = target - (si.address + (is_16bit ? 3 : 2) + si.prefix_names.size());
+    uint32_t long_delta = target - (si.address + (is_16bit ? 4 : 5) + si.prefix_names.size());
+    if (is_16bit) {
+      w.put_u8(0x66);
+    }
+    if (!is_call && si.allow_short_jmp && (short_delta == phosg::sign_extend<uint32_t, uint8_t>(short_delta))) {
       w.put_u8(0xEB);
       w.put_u8(short_delta);
     } else {
-      w.put_u8(0xE9);
-      w.put_u32l(long_delta);
+      w.put_u8(0xE8 | (!is_call));
+      if (is_16bit) {
+        w.put_u16l(long_delta);
+      } else {
+        w.put_u32l(long_delta);
+      }
     }
   } else if (si.arg_types_match({T::MEM_OR_IREG})) {
-    if (si.args[0].operand_size != 0 && si.args[0].operand_size != 4) {
-      throw std::runtime_error("invalid operand size for call/jmp opcode");
+    this->encode_mem_overrides(w, si.args[0]);
+    uint8_t operand_size = si.resolve_operand_size(w, 0, 4);
+    if ((operand_size == 1) || (operand_size > 4)) {
+      throw std::runtime_error("Invalid operand size for call/jmp");
     }
-    this->encode_segment_override(w, si.args[0]);
+    if (is_16bit != (operand_size == 2)) {
+      throw std::runtime_error("jmpw/callw can be used if any only if the operand is word-sized");
+    }
+    if (is_16bit) {
+      w.put_u8(0x66);
+    }
     w.put_u8(0xFF);
     this->encode_rm(w, si.args[0], is_call ? 2 : 4);
   } else {
-    throw std::runtime_error("invalid argument type for call/jmp opcode");
+    throw std::runtime_error("Invalid argument type for call/jmp opcode");
   }
 }
 
@@ -5668,7 +6439,7 @@ void X86Emulator::Assembler::asm_cmov_mnemonics(phosg::StringWriter& w, StreamIt
   if (operand_size == 1) {
     throw std::runtime_error("cmov cannot be used with byte operands");
   }
-  this->encode_segment_override(w, si.args[1]);
+  this->encode_mem_overrides(w, si.args[1]);
   w.put_u8(0x0F);
   w.put_u8(0x40 | condition_code_for_mnemonic(si.op_name.substr(4)));
   this->encode_rm(w, si.args[1], si.args[0]);
@@ -5692,7 +6463,7 @@ void X86Emulator::Assembler::asm_ins_outs_movs_cmps_stos_lods_scas_mnemonics(pho
     }
   }
   if (base_opcode == 0) {
-    throw std::runtime_error("invalid string opcode");
+    throw std::runtime_error("Invalid string opcode");
   }
 
   w.put_u8(base_opcode | ((operand_size == 1) ? 0x00 : 0x01));
@@ -5701,10 +6472,10 @@ void X86Emulator::Assembler::asm_ins_outs_movs_cmps_stos_lods_scas_mnemonics(pho
 void X86Emulator::Assembler::asm_cmpxchg(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({T::MEM_OR_IREG, T::INT_REGISTER, T::INT_REGISTER});
   if (si.args[1].reg_num != 0) {
-    throw std::runtime_error("second argument must be al/ax/eax");
+    throw std::runtime_error("Second argument must be al/ax/eax");
   }
   uint8_t operand_size = si.resolve_operand_size(w);
-  this->encode_segment_override(w, si.args[0]);
+  this->encode_mem_overrides(w, si.args[0]);
   w.put_u8(0x0F);
   w.put_u8(operand_size == 1 ? 0xB0 : 0xB1);
   this->encode_rm(w, si.args[0], si.args[2]);
@@ -5718,7 +6489,7 @@ void X86Emulator::Assembler::asm_cmpxchg8b(phosg::StringWriter& w, StreamItem& s
     si.check_arg_types({T::MEMORY_REFERENCE});
     si.check_arg_operand_sizes({8});
   }
-  this->encode_segment_override(w, si.args[0]);
+  this->encode_mem_overrides(w, si.args[0]);
   w.put_u8(0x0F);
   w.put_u8(0xC7);
   this->encode_rm(w, si.args[0], 1);
@@ -5733,7 +6504,7 @@ void X86Emulator::Assembler::asm_cpuid(phosg::StringWriter& w, StreamItem& si) c
 void X86Emulator::Assembler::asm_crc32(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({T::INT_REGISTER, T::MEM_OR_IREG});
   si.check_arg_operand_sizes({4, 1});
-  this->encode_segment_override(w, si.args[1]);
+  this->encode_mem_overrides(w, si.args[1]);
   w.put_u8(0xF2);
   w.put_u8(0x0F);
   w.put_u8(0x38);
@@ -5763,7 +6534,7 @@ void X86Emulator::Assembler::asm_inc_dec(phosg::StringWriter& w, StreamItem& si)
   if (si.args[0].is_reg_ref() && si.args[0].operand_size > 1) {
     w.put_u8((is_dec ? 0x48 : 0x40) | (si.args[0].reg_num & 7));
   } else {
-    this->encode_segment_override(w, si.args[0]);
+    this->encode_mem_overrides(w, si.args[0]);
     w.put_u8((operand_size == 1) ? 0xFE : 0xFF);
     this->encode_rm(w, si.args[0], is_dec ? 1 : 0);
   }
@@ -5783,10 +6554,10 @@ void X86Emulator::Assembler::asm_div_idiv(phosg::StringWriter& w, StreamItem& si
   } else if (si.arg_types_match({T::MEM_OR_IREG})) {
     operand_size = si.resolve_operand_size(w);
   } else {
-    throw std::runtime_error("invalid arguments");
+    throw std::runtime_error("Invalid arguments");
   }
 
-  this->encode_segment_override(w, si.args[si.args.size() - 1]);
+  this->encode_mem_overrides(w, si.args[si.args.size() - 1]);
   w.put_u8((operand_size == 1) ? 0xF6 : 0xF7);
   this->encode_rm(w, si.args[si.args.size() - 1], is_idiv ? 7 : 6);
 }
@@ -5798,6 +6569,9 @@ void X86Emulator::Assembler::asm_ds(phosg::StringWriter& w, StreamItem& si) cons
 
 void X86Emulator::Assembler::asm_enter(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({T::IMMEDIATE, T::IMMEDIATE});
+  if (si.op_name == "enterw") {
+    w.put_u8(0x66);
+  }
   w.put_u8(0xC8);
   w.put_u16l(this->resolve_immediate(si.args[0]));
   w.put_u8(this->resolve_immediate(si.args[1]));
@@ -5829,7 +6603,7 @@ void X86Emulator::Assembler::asm_imul_mul(phosg::StringWriter& w, StreamItem& si
     if (si.arg_types_match({T::INT_REGISTER, T::MEM_OR_IREG})) {
       // 0F AF  imul r16/32, r/m16/32
       si.require_16_or_32(w);
-      this->encode_segment_override(w, si.args[1]);
+      this->encode_mem_overrides(w, si.args[1]);
       w.put_u8(0x0F);
       w.put_u8(0xAF);
       this->encode_rm(w, si.args[1], si.args[0]);
@@ -5841,7 +6615,7 @@ void X86Emulator::Assembler::asm_imul_mul(phosg::StringWriter& w, StreamItem& si
       uint8_t operand_size = si.resolve_operand_size(w);
       uint64_t value = this->resolve_immediate(si.args[2]);
       bool short_imm = (phosg::sign_extend<uint64_t, uint8_t>(value) == value);
-      this->encode_segment_override(w, si.args[1]);
+      this->encode_mem_overrides(w, si.args[1]);
       w.put_u8(short_imm ? 0x6B : 0x69);
       this->encode_rm(w, si.args[1], si.args[0]);
       this->encode_imm(w, value, short_imm ? 1 : operand_size);
@@ -5869,14 +6643,16 @@ void X86Emulator::Assembler::asm_imul_mul(phosg::StringWriter& w, StreamItem& si
     operand_size = si.resolve_operand_size(w);
   }
 
-  this->encode_segment_override(w, si.args[si.args.size() - 1]);
+  this->encode_mem_overrides(w, si.args[si.args.size() - 1]);
   w.put_u8((operand_size == 1) ? 0xF6 : 0xF7);
   this->encode_rm(w, si.args[si.args.size() - 1], is_imul ? 5 : 4);
 }
 
 void X86Emulator::Assembler::asm_in_out(phosg::StringWriter& w, StreamItem& si) const {
+  static constexpr int64_t unspecified_port = -0x8000000000000000LL;
+
   bool is_out = (si.op_name == "out");
-  int16_t imm_port = -1;
+  int64_t imm_port = unspecified_port;
   uint8_t operand_size;
   if (is_out) {
     if (si.arg_types_match({T::IMMEDIATE, T::INT_REGISTER})) {
@@ -5896,6 +6672,9 @@ void X86Emulator::Assembler::asm_in_out(phosg::StringWriter& w, StreamItem& si) 
       si.check_arg_fixed_registers({0, 2});
     }
     operand_size = si.args[0].operand_size;
+  }
+  if ((imm_port != unspecified_port) && (imm_port & 0xFFFFFFFFFFFFFF00ULL)) {
+    throw std::runtime_error("Invalid I/O port number");
   }
 
   if (operand_size == 2) {
@@ -5931,43 +6710,86 @@ void X86Emulator::Assembler::asm_iret(phosg::StringWriter& w, StreamItem& si) co
 void X86Emulator::Assembler::asm_j_mnemonics(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({T::IMMEDIATE});
 
-  uint8_t condition_code = condition_code_for_mnemonic(si.op_name.substr(1));
+  bool is_16bit = false;
+  std::string_view mnemonic = si.op_name;
+  mnemonic.remove_prefix(1); // 'j'
+  if (mnemonic.ends_with('w')) {
+    is_16bit = true;
+    mnemonic.remove_suffix(1);
+  } else if (mnemonic.ends_with("16")) {
+    is_16bit = true;
+    mnemonic.remove_suffix(2);
+  }
+  uint8_t condition_code = condition_code_for_mnemonic(mnemonic);
 
-  uint32_t target = this->compute_branch_target_from_arg0(si);
-  uint32_t short_delta = target - (si.address + 2);
-  uint32_t long_delta = target - (si.address + 6);
+  uint32_t target = this->compute_branch_target_from_arg0(si, is_16bit ? 2 : 4);
+  uint32_t short_delta = target - (si.address + (is_16bit ? 3 : 2) + si.prefix_names.size());
+  uint32_t long_delta = target - (si.address + (is_16bit ? 5 : 6) + si.prefix_names.size());
+  if (is_16bit) {
+    if (target & 0xFFFF0000) {
+      throw std::runtime_error("Target too far away for 16-bit jump");
+    }
+    w.put_u8(0x66);
+  }
   if (si.allow_short_jmp && (short_delta == phosg::sign_extend<uint32_t, uint8_t>(short_delta))) {
     w.put_u8(0x70 | condition_code);
     w.put_u8(short_delta);
   } else {
     w.put_u8(0x0F);
     w.put_u8(0x80 | condition_code);
-    w.put_u32l(long_delta);
+    if (is_16bit) {
+      w.put_u16l(long_delta);
+    } else {
+      w.put_u32l(long_delta);
+    }
   }
 }
 
 void X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({T::IMMEDIATE});
 
-  uint32_t target = this->compute_branch_target_from_arg0(si);
-  uint32_t delta = target - (si.address + 2);
-  if (delta != phosg::sign_extend<uint32_t, uint8_t>(delta)) {
-    throw std::runtime_error("target too far away for conditional jump opcode");
+  std::string_view base_op_name = si.op_name;
+  bool address_size_override = false;
+  bool operand_size_override = false;
+  if (base_op_name.ends_with('w')) {
+    operand_size_override = true;
+    base_op_name.remove_suffix(1);
+  } else if (base_op_name.ends_with("16")) {
+    operand_size_override = true;
+    base_op_name.remove_suffix(2);
+  }
+  if (base_op_name.ends_with("cx")) {
+    address_size_override = true;
+    base_op_name.remove_suffix(2);
+  } else if (base_op_name == "jcxz") {
+    address_size_override = true;
   }
 
-  if (si.op_name == "loopnz" || si.op_name == "loopne") {
-    w.put_u8(0xE0);
-  } else if (si.op_name == "loopz" || si.op_name == "loope") {
-    w.put_u8(0xE1);
-  } else if (si.op_name == "loop") {
-    w.put_u8(0xE2);
-  } else if (si.op_name == "jcxz") {
+  uint32_t target = this->compute_branch_target_from_arg0(si, 0);
+  uint32_t delta = target - (si.address + 2 + address_size_override + operand_size_override + si.prefix_names.size());
+  if (operand_size_override) {
+    delta = phosg::sign_extend<uint32_t, uint16_t>(delta);
+  }
+  if (delta != phosg::sign_extend<uint32_t, uint8_t>(delta)) {
+    throw std::runtime_error("Target too far away for conditional jump opcode");
+  }
+
+  if (operand_size_override) {
     w.put_u8(0x66);
-    w.put_u8(0xE3);
-  } else if (si.op_name == "jecxz") {
+  }
+  if (address_size_override) {
+    w.put_u8(0x67);
+  }
+  if (base_op_name.starts_with("loopn")) {
+    w.put_u8(0xE0);
+  } else if ((base_op_name == "loopz") || (base_op_name == "loope")) {
+    w.put_u8(0xE1);
+  } else if (base_op_name == "loop") {
+    w.put_u8(0xE2);
+  } else if ((base_op_name == "jecxz") || (base_op_name == "jcxz")) {
     w.put_u8(0xE3);
   } else {
-    throw std::runtime_error("invalid loop opcode");
+    throw std::runtime_error("Invalid loop opcode");
   }
   w.put_u8(delta);
 }
@@ -5980,24 +6802,22 @@ void X86Emulator::Assembler::asm_lahf_sahf(phosg::StringWriter& w, StreamItem& s
 void X86Emulator::Assembler::asm_lea(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({T::INT_REGISTER, T::MEMORY_REFERENCE});
   if (si.args[1].is_reg_ref()) {
-    throw std::runtime_error("cannot take the address of a register");
+    throw std::runtime_error("Cannot take the address of a register");
   }
   if (si.args[0].operand_size != 4) {
-    throw std::runtime_error("incorrect register size for lea opcode");
+    throw std::runtime_error("Incorrect register size for lea opcode");
   }
-  this->encode_segment_override(w, si.args[1]);
+  this->encode_mem_overrides(w, si.args[1]);
   w.put_u8(0x8D);
   this->encode_rm(w, si.args[1], si.args[0]);
 }
 
 void X86Emulator::Assembler::asm_leave(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({});
+  if (si.op_name == "leavew") {
+    w.put_u8(0x66);
+  }
   w.put_u8(0xC9);
-}
-
-void X86Emulator::Assembler::asm_lock(phosg::StringWriter& w, StreamItem& si) const {
-  si.check_arg_types({});
-  w.put_u8(0xF0);
 }
 
 void X86Emulator::Assembler::asm_mov(phosg::StringWriter& w, StreamItem& si) const {
@@ -6011,7 +6831,7 @@ void X86Emulator::Assembler::asm_mov(phosg::StringWriter& w, StreamItem& si) con
   } else if (si.arg_types_match({T::MEMORY_REFERENCE, T::IMMEDIATE})) {
     // C6     mov r/m8, imm16/32
     // C7     mov r/m16/32, imm16/32
-    this->encode_segment_override(w, si.args[0]);
+    this->encode_mem_overrides(w, si.args[0]);
     w.put_u8(0xC6 | ((operand_size == 1) ? 0x00 : 0x01));
     this->encode_rm(w, si.args[0], 0);
     this->encode_imm(w, this->resolve_immediate(si.args[1]), operand_size);
@@ -6023,7 +6843,7 @@ void X86Emulator::Assembler::asm_mov(phosg::StringWriter& w, StreamItem& si) con
     } else if (si.arg_types_match({T::INT_REGISTER, T::MEM_OR_IREG})) {
       dest_is_mem = false;
     } else {
-      throw std::runtime_error("invalid argument types for mov opcode");
+      throw std::runtime_error("Invalid argument types for mov opcode");
     }
     const auto& mem_arg = si.args[dest_is_mem ? 0 : 1];
     const auto& reg_arg = si.args[dest_is_mem ? 1 : 0];
@@ -6033,6 +6853,7 @@ void X86Emulator::Assembler::asm_mov(phosg::StringWriter& w, StreamItem& si) con
       // A1     mov (e)ax, [disp32]
       // A2     mov [disp32], al
       // A3     mov [disp32], (e)ax
+      this->encode_mem_overrides(w, mem_arg);
       w.put_u8(0xA0 | (dest_is_mem ? 0x02 : 0x00) | ((operand_size == 1) ? 0x00 : 0x01));
       this->encode_imm(w, this->resolve_immediate(mem_arg), 4);
 
@@ -6041,7 +6862,7 @@ void X86Emulator::Assembler::asm_mov(phosg::StringWriter& w, StreamItem& si) con
       // 89     mov r/m16/32, r16/32
       // 8A     mov r8, r/m8
       // 8B     mov r16/32, r/m16/32
-      this->encode_segment_override(w, mem_arg);
+      this->encode_mem_overrides(w, mem_arg);
       w.put_u8(0x88 | (dest_is_mem ? 0x00 : 0x02) | ((operand_size == 1) ? 0x00 : 0x01));
       this->encode_rm(w, mem_arg, reg_arg);
     }
@@ -6052,17 +6873,21 @@ void X86Emulator::Assembler::asm_mov(phosg::StringWriter& w, StreamItem& si) con
 
 void X86Emulator::Assembler::asm_movbe(phosg::StringWriter& w, StreamItem& si) const {
   bool dest_is_mem;
-  if (si.arg_types_match({T::MEM_OR_IREG, T::INT_REGISTER})) {
+  if (si.arg_types_match({T::MEMORY_REFERENCE, T::INT_REGISTER})) {
     dest_is_mem = true;
-  } else if (si.arg_types_match({T::INT_REGISTER, T::MEM_OR_IREG})) {
+  } else if (si.arg_types_match({T::INT_REGISTER, T::MEMORY_REFERENCE})) {
     dest_is_mem = false;
   } else {
-    throw std::runtime_error("invalid argument types for mov opcode");
+    throw std::runtime_error("Invalid argument types for mov opcode");
   }
   const auto& mem_arg = si.args[dest_is_mem ? 0 : 1];
   const auto& reg_arg = si.args[dest_is_mem ? 1 : 0];
 
-  this->encode_segment_override(w, mem_arg);
+  this->encode_mem_overrides(w, mem_arg);
+  uint8_t operand_size = si.resolve_operand_size(w);
+  if (operand_size != 2 && operand_size != 4) {
+    throw std::runtime_error("Invalid operand size for movbe");
+  }
   w.put_u8(0x0F);
   w.put_u8(0x38);
   w.put_u8(0xF0 | (dest_is_mem ? 0x01 : 0x00));
@@ -6072,35 +6897,160 @@ void X86Emulator::Assembler::asm_movbe(phosg::StringWriter& w, StreamItem& si) c
 void X86Emulator::Assembler::asm_movsx_movzx(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({T::INT_REGISTER, T::MEM_OR_IREG});
 
-  if (si.args[1].operand_size == 0) {
-    throw std::runtime_error("cannot determine operand size");
+  if ((si.args[0].operand_size == 0) || (si.args[1].operand_size == 0)) {
+    throw std::runtime_error("Cannot determine operand size");
   }
   if (si.args[1].operand_size > 2) {
-    throw std::runtime_error("invalid operand size");
+    throw std::runtime_error("Invalid source operand size");
+  }
+  if (si.args[0].operand_size < std::max<size_t>(si.args[1].operand_size, 2)) {
+    throw std::runtime_error("Invalid destination operand size");
   }
 
-  this->encode_segment_override(w, si.args[1]);
-  uint8_t base_opcode = (si.op_name == "movzx") ? 0xB6 : 0xBE;
+  this->encode_mem_overrides(w, si.args[1]);
+  if (si.args[0].operand_size == 2) {
+    w.put_u8(0x66);
+  }
   w.put_u8(0x0F);
-  w.put_u8(base_opcode | ((si.args[1].operand_size == 1) ? 0x00 : 0x01));
+  w.put_u8(((si.op_name == "movzx") ? 0xB6 : 0xBE) | ((si.args[1].operand_size == 1) ? 0x00 : 0x01));
   this->encode_rm(w, si.args[1], si.args[0]);
+}
+
+void X86Emulator::Assembler::asm_movups_movss_movupd_movsd(phosg::StringWriter& w, StreamItem& si) const {
+  // There is an unfortunate name collision between the XMM opcode movsd and the string opcode movsd; at least we can
+  // tell them apart by how many arguments they take
+  if (si.args.empty() && (si.op_name == "movsd")) {
+    this->asm_ins_outs_movs_cmps_stos_lods_scas_mnemonics(w, si);
+    return;
+  }
+
+  bool dest_is_mem;
+  if (si.arg_types_match({T::MEM_OR_XMMREG, T::XMM_REGISTER})) {
+    dest_is_mem = true;
+  } else if (si.arg_types_match({T::XMM_REGISTER, T::MEM_OR_XMMREG})) {
+    dest_is_mem = false;
+  } else {
+    throw std::runtime_error("Invalid argument types for xmm mov opcode");
+  }
+  const auto& mem_arg = si.args[dest_is_mem ? 0 : 1];
+  const auto& reg_arg = si.args[dest_is_mem ? 1 : 0];
+
+  uint8_t prefix_byte = 0;
+  size_t expected_operand_size = 16;
+  if (si.op_name == "movss") {
+    expected_operand_size = 4;
+    prefix_byte = 0xF3;
+  } else if (si.op_name == "movupd") {
+    prefix_byte = 0x66;
+  } else if (si.op_name == "movsd") {
+    expected_operand_size = 8;
+    prefix_byte = 0xF2;
+  }
+  if (!mem_arg.is_reg_ref() && (mem_arg.operand_size != 0) && (mem_arg.operand_size != expected_operand_size)) {
+    throw std::runtime_error("Invalid operand size for xmm mov opcode");
+  }
+
+  this->encode_mem_overrides(w, mem_arg);
+  if (prefix_byte) {
+    w.put_u8(prefix_byte);
+  }
+  w.put_u8(0x0F);
+  w.put_u8(0x10 + dest_is_mem);
+  this->encode_rm(w, mem_arg, reg_arg);
+}
+
+void X86Emulator::Assembler::asm_movd(phosg::StringWriter& w, StreamItem& si) const {
+  si.check_arg_types({T::MEM_OR_IREG, T::XMM_REGISTER});
+  if (si.args[0].operand_size != 0 && si.args[0].operand_size != 4) {
+    throw std::runtime_error("Invalid operand size for movd opcode");
+  }
+  this->encode_mem_overrides(w, si.args[0]);
+  w.put_u8(0x66);
+  w.put_u8(0x0F);
+  w.put_u8(0x7E);
+  this->encode_rm(w, si.args[0], si.args[1]);
+}
+
+void X86Emulator::Assembler::asm_movq(phosg::StringWriter& w, StreamItem& si) const {
+  bool dest_is_mem;
+  if (si.arg_types_match({T::MEM_OR_XMMREG, T::XMM_REGISTER})) {
+    dest_is_mem = true;
+  } else if (si.arg_types_match({T::XMM_REGISTER, T::MEM_OR_XMMREG})) {
+    dest_is_mem = false;
+  } else {
+    throw std::runtime_error("Invalid argument types for xmm mov opcode");
+  }
+  const auto& mem_arg = si.args[dest_is_mem ? 0 : 1];
+  const auto& reg_arg = si.args[dest_is_mem ? 1 : 0];
+
+  if (!mem_arg.is_reg_ref() && (mem_arg.operand_size != 0) && (mem_arg.operand_size != 8)) {
+    throw std::runtime_error(std::format("Invalid operand size {} for movq opcode", mem_arg.operand_size));
+  }
+  this->encode_mem_overrides(w, mem_arg);
+  if (dest_is_mem) {
+    w.put_u8(0x66);
+    w.put_u8(0x0F);
+    w.put_u8(0xD6);
+  } else {
+    w.put_u8(0xF3);
+    w.put_u8(0x0F);
+    w.put_u8(0x7E);
+  }
+  this->encode_rm(w, mem_arg, reg_arg);
+}
+
+void X86Emulator::Assembler::asm_movdqa_movdqu(phosg::StringWriter& w, StreamItem& si) const {
+  si.check_arg_types({T::MEM_OR_XMMREG, T::XMM_REGISTER});
+  if (si.args[0].operand_size != 0 && si.args[0].operand_size != 16) {
+    throw std::runtime_error(std::format("Invalid operand size {} for movdqa/movdqu opcode", si.args[0].operand_size));
+  }
+  this->encode_mem_overrides(w, si.args[0]);
+  w.put_u8((si.op_name == "movdqa") ? 0x66 : 0xF3);
+  w.put_u8(0x0F);
+  w.put_u8(0x7F);
+  this->encode_rm(w, si.args[0], si.args[1]);
 }
 
 void X86Emulator::Assembler::asm_neg_not(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({T::MEM_OR_IREG});
   uint8_t operand_size = si.resolve_operand_size(w);
-  this->encode_segment_override(w, si.args[0]);
+  this->encode_mem_overrides(w, si.args[0]);
   w.put_u8(operand_size == 1 ? 0xF6 : 0xF7);
   this->encode_rm(w, si.args[0], (si.op_name == "not" ? 2 : 3));
 }
 
 void X86Emulator::Assembler::asm_nop(phosg::StringWriter& w, StreamItem& si) const {
-  si.check_arg_types({});
-  w.put_u8(0x90);
+  if (si.args.size() == 1) {
+    si.check_arg_types({T::MEM_OR_IREG});
+    this->encode_mem_overrides(w, si.args[0]);
+    w.put_u8(0x0F);
+    w.put_u8(0x1F);
+    this->encode_rm(w, si.args[0], 0);
+  } else {
+    si.check_arg_types({});
+    w.put_u8(0x90);
+  }
+}
+
+void X86Emulator::Assembler::asm_prefetches(phosg::StringWriter& w, StreamItem& si) const {
+  si.check_arg_types({T::MEMORY_REFERENCE});
+  uint8_t op_type = 0;
+  if (si.op_name == "prefetcht0") {
+    op_type = 1;
+  } else if (si.op_name == "prefetcht1") {
+    op_type = 2;
+  } else if (si.op_name == "prefetcht2") {
+    op_type = 3;
+  }
+  this->encode_mem_overrides(w, si.args[0]);
+  w.put_u8(0x0F);
+  w.put_u8(0x18);
+  this->encode_rm(w, si.args[0], op_type);
 }
 
 void X86Emulator::Assembler::asm_pop_push(phosg::StringWriter& w, StreamItem& si) const {
-  bool is_push = (si.op_name == "push");
+  bool is_push = si.op_name.starts_with("push");
+  bool is_16bit = si.op_name.ends_with('w') || si.op_name.ends_with("16");
 
   if (si.arg_types_match({T::INT_REGISTER})) {
     // 50+r  push r16/32
@@ -6111,14 +7061,18 @@ void X86Emulator::Assembler::asm_pop_push(phosg::StringWriter& w, StreamItem& si
     // FF/6  push r/m16/32
     // 8F/0  pop r/m16/32
     si.require_16_or_32(w);
-    this->encode_segment_override(w, si.args[0]);
+    this->encode_mem_overrides(w, si.args[0]);
     w.put_u8(is_push ? 0xFF : 0x8F);
     this->encode_rm(w, si.args[0], is_push ? 6 : 0);
   } else if (is_push && si.arg_types_match({T::IMMEDIATE})) {
     // 68    push imm16/32
     // 6A    push imm8
     int64_t value = this->resolve_immediate(si.args[0]);
-    if (phosg::sign_extend<uint32_t, uint8_t>(value) == value) {
+    if (is_16bit) {
+      w.put_u8(0x66);
+      w.put_u8(0x68);
+      this->encode_imm(w, value, 2);
+    } else if (phosg::sign_extend<uint32_t, uint8_t>(value) == value) {
       w.put_u8(0x6A);
       this->encode_imm(w, value, 1);
     } else {
@@ -6127,6 +7081,9 @@ void X86Emulator::Assembler::asm_pop_push(phosg::StringWriter& w, StreamItem& si
       this->encode_imm(w, value, 4);
     }
   } else if (si.arg_types_match({T::SEGMENT_REGISTER})) {
+    if (is_16bit) {
+      w.put_u8(0x66);
+    }
     switch (si.args[0].reg_num) {
       case 0:
         // 0E    push cs
@@ -6163,40 +7120,52 @@ void X86Emulator::Assembler::asm_pop_push(phosg::StringWriter& w, StreamItem& si
         w.put_u8(is_push ? 0x16 : 0x17);
         break;
       default:
-        throw std::logic_error("invalid segment register");
+        throw std::logic_error("Invalid segment register");
     }
   } else {
-    throw std::runtime_error("invalid arguments to pop opcode");
+    throw std::runtime_error("Invalid arguments to pop opcode");
   }
 }
 
-void X86Emulator::Assembler::asm_popa_popad(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_popaw_popad(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({});
+  if ((si.op_name == "popaw") || (si.op_name == "popa16")) {
+    w.put_u8(0x66);
+  }
   w.put_u8(0x61);
 }
 
 void X86Emulator::Assembler::asm_popcnt(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({T::INT_REGISTER, T::MEMORY_REFERENCE});
   si.require_16_or_32(w);
-  this->encode_segment_override(w, si.args[1]);
+  this->encode_mem_overrides(w, si.args[1]);
   w.put_u8(0xF3);
   w.put_u8(0x0F);
   w.put_u8(0xB8);
   this->encode_rm(w, si.args[1], si.args[0]);
 }
 
-void X86Emulator::Assembler::asm_popf_popfd(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_popfw_popfd(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({});
+  if ((si.op_name == "popfw") || (si.op_name == "popf16")) {
+    w.put_u8(0x66);
+  }
   w.put_u8(0x9D);
 }
 
-void X86Emulator::Assembler::asm_pusha_pushad(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_pushaw_pushad(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({});
+  if ((si.op_name == "pushaw") || (si.op_name == "pusha16")) {
+    w.put_u8(0x66);
+  }
   w.put_u8(0x60);
 }
 
-void X86Emulator::Assembler::asm_pushf_pushfd(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_pushfw_pushfd(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({});
+  if ((si.op_name == "pushfw") || (si.op_name == "pushf16")) {
+    w.put_u8(0x66);
+  }
   w.put_u8(0x9C);
 }
 
@@ -6205,7 +7174,7 @@ void X86Emulator::Assembler::asm_rol_ror_rcl_rcr_shl_sal_shr_sar(phosg::StringWr
 
   uint8_t operand_size = si.resolve_operand_size(w, 1);
   if (si.arg_types_match({T::MEM_OR_IREG, T::IMMEDIATE})) {
-    this->encode_segment_override(w, si.args[0]);
+    this->encode_mem_overrides(w, si.args[0]);
     int64_t value = this->resolve_immediate(si.args[1]);
     w.put_u8(0xC0 | (value == 1 ? 0x10 : 0x00) | ((operand_size == 1) ? 0x00 : 0x01));
     this->encode_rm(w, si.args[0], subopcode);
@@ -6216,7 +7185,7 @@ void X86Emulator::Assembler::asm_rol_ror_rcl_rcr_shl_sal_shr_sar(phosg::StringWr
     si.check_arg_types({T::MEM_OR_IREG, T::INT_REGISTER});
     si.check_arg_fixed_registers({0xFF, 1});
     si.check_arg_operand_sizes({0xFF, 1});
-    this->encode_segment_override(w, si.args[0]);
+    this->encode_mem_overrides(w, si.args[0]);
     w.put_u8(0xD2 | (operand_size == 1 ? 0x00 : 0x01));
     this->encode_rm(w, si.args[0], subopcode);
   }
@@ -6228,24 +7197,17 @@ void X86Emulator::Assembler::asm_rdtsc(phosg::StringWriter& w, StreamItem& si) c
   w.put_u8(0x31);
 }
 
-void X86Emulator::Assembler::asm_rep_mnemomics(phosg::StringWriter& w, StreamItem& si) const {
-  si.check_arg_types({});
-  if (si.op_name == "repnz" || si.op_name == "repne") {
-    w.put_u8(0xF2);
-  } else if (si.op_name == "repz" || si.op_name == "repe") {
-    w.put_u8(0xF3);
-  } else {
-    throw std::runtime_error("invalid repeat opcode");
-  }
-}
-
 void X86Emulator::Assembler::asm_ret(phosg::StringWriter& w, StreamItem& si) const {
+  bool is_f = si.op_name.starts_with("retf");
+  if (si.op_name.ends_with('w') || si.op_name.ends_with("16")) {
+    w.put_u8(0x66);
+  }
   if (si.arg_types_match({T::IMMEDIATE})) {
-    w.put_u8(0xC2 | ((si.op_name == "retf") ? 0x08 : 0x00));
+    w.put_u8(0xC2 | (is_f ? 0x08 : 0x00));
     w.put_u16l(this->resolve_immediate(si.args[0]));
   } else {
     si.check_arg_types({});
-    w.put_u8(0xC3 | ((si.op_name == "retf") ? 0x08 : 0x00));
+    w.put_u8(0xC3 | (is_f ? 0x08 : 0x00));
   }
 }
 
@@ -6256,7 +7218,10 @@ void X86Emulator::Assembler::asm_salc_setalc(phosg::StringWriter& w, StreamItem&
 
 void X86Emulator::Assembler::asm_set_mnemonics(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({T::MEM_OR_IREG});
-  this->encode_segment_override(w, si.args[0]);
+  if (si.args[0].operand_size > 1) {
+    throw std::runtime_error("Invalid operand size for setcc");
+  }
+  this->encode_mem_overrides(w, si.args[0]);
   w.put_u8(0x0F);
   w.put_u8(0x90 | condition_code_for_mnemonic(si.op_name.substr(3)));
   this->encode_rm(w, si.args[0], 0);
@@ -6265,7 +7230,7 @@ void X86Emulator::Assembler::asm_set_mnemonics(phosg::StringWriter& w, StreamIte
 void X86Emulator::Assembler::asm_shld_shrd(phosg::StringWriter& w, StreamItem& si) const {
   uint8_t base_opcode = (si.op_name == "shrd") ? 0xAC : 0xA4;
   si.require_16_or_32(w, 2);
-  this->encode_segment_override(w, si.args[0]);
+  this->encode_mem_overrides(w, si.args[0]);
   w.put_u8(0x0F);
   if (si.arg_types_match({T::MEM_OR_IREG, T::INT_REGISTER, T::IMMEDIATE})) {
     w.put_u8(base_opcode);
@@ -6277,7 +7242,7 @@ void X86Emulator::Assembler::asm_shld_shrd(phosg::StringWriter& w, StreamItem& s
     w.put_u8(base_opcode | 0x01);
     this->encode_rm(w, si.args[0], si.args[1]);
   } else {
-    throw std::runtime_error("invalid argument type(s)");
+    throw std::runtime_error("Invalid argument type(s)");
   }
 }
 
@@ -6306,7 +7271,7 @@ void X86Emulator::Assembler::asm_test(phosg::StringWriter& w, StreamItem& si) co
   if (si.arg_types_match({T::MEM_OR_IREG, T::INT_REGISTER})) {
     // 84    test r/m8, r8
     // 85    test r/m16/32, r16/32
-    this->encode_segment_override(w, si.args[0]);
+    this->encode_mem_overrides(w, si.args[0]);
     w.put_u8(0x84 | (operand_size == 1 ? 0x00 : 0x01));
     this->encode_rm(w, si.args[0], si.args[1]);
   } else if (si.arg_types_match({T::MEM_OR_IREG, T::IMMEDIATE})) {
@@ -6319,20 +7284,20 @@ void X86Emulator::Assembler::asm_test(phosg::StringWriter& w, StreamItem& si) co
     } else {
       // F6/0  test r/m8, imm8 (also F6/1)
       // F7/0  test r/m16/32, imm16/32 (also F7/1)
-      this->encode_segment_override(w, si.args[0]);
+      this->encode_mem_overrides(w, si.args[0]);
       w.put_u8(0xF6 | (operand_size == 1 ? 0x00 : 0x01));
       this->encode_rm(w, si.args[0], 0);
       this->encode_imm(w, value, operand_size);
     }
   } else {
-    throw std::runtime_error("invalid arguments to test opcode");
+    throw std::runtime_error("Invalid arguments to test opcode");
   }
 }
 
 void X86Emulator::Assembler::asm_xadd(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({T::MEM_OR_IREG, T::INT_REGISTER});
   uint8_t operand_size = si.resolve_operand_size(w);
-  this->encode_segment_override(w, si.args[0]);
+  this->encode_mem_overrides(w, si.args[0]);
   w.put_u8(0x0F);
   w.put_u8(0xC0 | ((operand_size == 1) ? 0x00 : 0x01));
   this->encode_rm(w, si.args[0], si.args[1]);
@@ -6347,7 +7312,7 @@ void X86Emulator::Assembler::asm_xchg(phosg::StringWriter& w, StreamItem& si) co
   } else if (si.arg_types_match({T::INT_REGISTER, T::MEM_OR_IREG})) {
     dest_is_mem = false;
   } else {
-    throw std::runtime_error("invalid argument types for mov opcode");
+    throw std::runtime_error("Invalid argument types for mov opcode");
   }
   const auto& mem_arg = si.args[dest_is_mem ? 0 : 1];
   const auto& reg_arg = si.args[dest_is_mem ? 1 : 0];
@@ -6359,7 +7324,7 @@ void X86Emulator::Assembler::asm_xchg(phosg::StringWriter& w, StreamItem& si) co
   } else if ((operand_size != 1) && mem_arg.is_reg_ref() && (mem_arg.reg_num != 0) && (reg_arg.reg_num == 0)) {
     w.put_u8(0x90 | (mem_arg.reg_num & 7));
   } else {
-    this->encode_segment_override(w, mem_arg);
+    this->encode_mem_overrides(w, mem_arg);
     w.put_u8(0x86 | ((operand_size == 1) ? 0x00 : 0x01));
     this->encode_rm(w, mem_arg, reg_arg);
   }
@@ -6367,7 +7332,7 @@ void X86Emulator::Assembler::asm_xchg(phosg::StringWriter& w, StreamItem& si) co
 
 void X86Emulator::Assembler::asm_fxsave_fxrstor(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({T::MEMORY_REFERENCE});
-  this->encode_segment_override(w, si.args[0]);
+  this->encode_mem_overrides(w, si.args[0]);
   w.put_u8(0x0F);
   w.put_u8(0xAE);
   this->encode_rm(w, si.args[0], (si.op_name == "fxrstor") ? 1 : 0);
@@ -6375,7 +7340,7 @@ void X86Emulator::Assembler::asm_fxsave_fxrstor(phosg::StringWriter& w, StreamIt
 
 void X86Emulator::Assembler::asm_fsave_fnsave_frstor(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({T::MEMORY_REFERENCE});
-  this->encode_segment_override(w, si.args[0]);
+  this->encode_mem_overrides(w, si.args[0]);
   if (si.op_name == "fsave") {
     w.put_u8(0x9B);
   }
@@ -6385,7 +7350,7 @@ void X86Emulator::Assembler::asm_fsave_fnsave_frstor(phosg::StringWriter& w, Str
 
 void X86Emulator::Assembler::asm_fstenv_fnstenv_fldenv(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({T::MEMORY_REFERENCE});
-  this->encode_segment_override(w, si.args[0]);
+  this->encode_mem_overrides(w, si.args[0]);
   if (si.op_name == "fstenv") {
     w.put_u8(0x9B);
   }
@@ -6395,7 +7360,7 @@ void X86Emulator::Assembler::asm_fstenv_fnstenv_fldenv(phosg::StringWriter& w, S
 
 void X86Emulator::Assembler::asm_fstcw_fnstcw_fldcw(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({T::MEMORY_REFERENCE});
-  this->encode_segment_override(w, si.args[0]);
+  this->encode_mem_overrides(w, si.args[0]);
   if (si.op_name == "fstcw") {
     w.put_u8(0x9B);
   }
@@ -6406,9 +7371,9 @@ void X86Emulator::Assembler::asm_fstcw_fnstcw_fldcw(phosg::StringWriter& w, Stre
 void X86Emulator::Assembler::asm_fstsw_fnstsw(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({T::MEM_OR_IREG});
   if ((si.args[0].type == T::INT_REGISTER) && (si.args[0].reg_num != 0 || si.args[0].operand_size != 2)) {
-    throw std::runtime_error("floating status word may only be stored to ax or memory");
+    throw std::runtime_error("Floating status word may only be stored to ax or memory");
   }
-  this->encode_segment_override(w, si.args[0]);
+  this->encode_mem_overrides(w, si.args[0]);
   if (si.op_name == "fstsw") {
     w.put_u8(0x9B);
   }
@@ -6445,38 +7410,43 @@ void X86Emulator::Assembler::asm_finit_fninit(phosg::StringWriter& w, StreamItem
 }
 
 void X86Emulator::Assembler::asm_fadd(phosg::StringWriter& w, StreamItem& si) const {
-  si.check_arg_types({T::FLOAT_REGISTER, T::MEM_OR_FREG});
-  if (si.args[1].type == T::MEMORY_REFERENCE) {
-    this->encode_segment_override(w, si.args[1]);
+  if (si.arg_types_match({T::FLOAT_REGISTER, T::MEMORY_REFERENCE})) {
+    if (si.args[0].reg_num != 0) {
+      throw std::runtime_error("The memory form of fadd can only write to st0");
+    }
+    this->encode_mem_overrides(w, si.args[1]);
     if (si.args[1].operand_size == 4) {
       w.put_u8(0xD8);
     } else if (si.args[1].operand_size == 8) {
       w.put_u8(0xDC);
     } else {
-      throw std::runtime_error(std::format("invalid memory reference operand size {}", si.args[1].operand_size));
+      throw std::runtime_error(std::format("Invalid memory reference operand size {}", si.args[1].operand_size));
     }
     this->encode_rm(w, si.args[1], 0);
 
-  } else {
+  } else if (si.arg_types_match({T::FLOAT_REGISTER, T::FLOAT_REGISTER})) {
     if ((si.args[0].reg_num != 0) && (si.args[1].reg_num != 0)) {
-      throw std::runtime_error("at least one of the st registers must be st0");
+      throw std::runtime_error("At least one of the st registers must be st0");
     }
     if (si.args[0].reg_num == 0) {
-      this->encode_segment_override(w, si.args[1]);
+      this->encode_mem_overrides(w, si.args[1]);
       w.put_u8(0xD8);
       this->encode_rm(w, si.args[1], 0);
     } else {
-      this->encode_segment_override(w, si.args[0]);
+      this->encode_mem_overrides(w, si.args[0]);
       w.put_u8(0xDC);
       this->encode_rm(w, si.args[0], 0);
     }
+
+  } else {
+    throw std::runtime_error("Invalid arguments to fadd");
   }
 }
 
 void X86Emulator::Assembler::asm_faddp(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::FLOAT_REGISTER});
   si.check_arg_is_st(1, 0);
-  this->encode_segment_override(w, si.args[0]);
+  this->encode_mem_overrides(w, si.args[0]);
   w.put_u8(0xDE);
   this->encode_rm(w, si.args[0], 0);
 }
@@ -6485,13 +7455,13 @@ void X86Emulator::Assembler::asm_fmul(phosg::StringWriter& w, StreamItem& si) co
   si.check_arg_types({T::FLOAT_REGISTER, T::MEM_OR_FREG});
   if (si.args[0].reg_num != 0) {
     si.check_arg_is_st(1, 0);
-    this->encode_segment_override(w, si.args[0]);
+    this->encode_mem_overrides(w, si.args[0]);
     w.put_u8(0xDC);
     this->encode_rm(w, si.args[0], 1);
   } else {
     si.check_arg_is_st(0, 0);
     uint8_t operand_size = si.require_arg_32_or_64(1);
-    this->encode_segment_override(w, si.args[1]);
+    this->encode_mem_overrides(w, si.args[1]);
     if (si.args[1].type == T::FLOAT_REGISTER || operand_size == 4) {
       w.put_u8(0xD8);
     } else {
@@ -6504,7 +7474,7 @@ void X86Emulator::Assembler::asm_fmul(phosg::StringWriter& w, StreamItem& si) co
 void X86Emulator::Assembler::asm_fmulp(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::FLOAT_REGISTER});
   si.check_arg_is_st(1, 0);
-  this->encode_segment_override(w, si.args[0]);
+  this->encode_mem_overrides(w, si.args[0]);
   w.put_u8(0xDE);
   this->encode_rm(w, si.args[0], 1);
 }
@@ -6513,7 +7483,7 @@ void X86Emulator::Assembler::asm_fcom_fcomp(phosg::StringWriter& w, StreamItem& 
   si.check_arg_types({T::FLOAT_REGISTER, T::MEM_OR_FREG});
   si.check_arg_is_st(0, 0);
   uint8_t operand_size = si.require_arg_32_or_64(1);
-  this->encode_segment_override(w, si.args[1]);
+  this->encode_mem_overrides(w, si.args[1]);
   if (si.args[1].type == T::FLOAT_REGISTER || operand_size == 4) {
     w.put_u8(0xD8);
   } else {
@@ -6525,7 +7495,7 @@ void X86Emulator::Assembler::asm_fcom_fcomp(phosg::StringWriter& w, StreamItem& 
 void X86Emulator::Assembler::asm_fcomi_fcomip(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
-  this->encode_segment_override(w, si.args[1]);
+  this->encode_mem_overrides(w, si.args[1]);
   w.put_u8((si.op_name == "fcomip") ? 0xDF : 0xDB);
   this->encode_rm(w, si.args[1], 6);
 }
@@ -6534,7 +7504,7 @@ void X86Emulator::Assembler::asm_fcompp(phosg::StringWriter& w, StreamItem& si) 
   si.check_arg_types({T::FLOAT_REGISTER, T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
   if (si.args[1].reg_num != 1) {
-    throw std::runtime_error("second argument must be st1");
+    throw std::runtime_error("Second argument must be st1");
   }
   w.put_u8(0xDE);
   w.put_u8(0xD9);
@@ -6545,14 +7515,14 @@ void X86Emulator::Assembler::asm_fsub_fsubr(phosg::StringWriter& w, StreamItem& 
   bool is_r = (si.op_name == "fsubr");
   if (si.args[0].reg_num != 0) {
     si.check_arg_is_st(1, 0);
-    this->encode_segment_override(w, si.args[0]);
+    this->encode_mem_overrides(w, si.args[0]);
     w.put_u8(0xDC);
     // Note: Not a typo! Apparently 4/5 are actually switched in this case
     this->encode_rm(w, si.args[0], is_r ? 4 : 5);
   } else {
     si.check_arg_is_st(0, 0);
     uint8_t operand_size = si.require_arg_32_or_64(1);
-    this->encode_segment_override(w, si.args[1]);
+    this->encode_mem_overrides(w, si.args[1]);
     if (si.args[1].type == T::FLOAT_REGISTER || operand_size == 4) {
       w.put_u8(0xD8);
     } else {
@@ -6565,7 +7535,7 @@ void X86Emulator::Assembler::asm_fsub_fsubr(phosg::StringWriter& w, StreamItem& 
 void X86Emulator::Assembler::asm_fsubp_fsubrp(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::FLOAT_REGISTER});
   si.check_arg_is_st(1, 0);
-  this->encode_segment_override(w, si.args[0]);
+  this->encode_mem_overrides(w, si.args[0]);
   bool is_r = (si.op_name == "fsubrp");
   w.put_u8(0xDE);
   this->encode_rm(w, si.args[0], is_r ? 4 : 5);
@@ -6576,14 +7546,14 @@ void X86Emulator::Assembler::asm_fdiv_fdivr(phosg::StringWriter& w, StreamItem& 
   bool is_r = (si.op_name == "fdivr");
   if (si.args[0].reg_num != 0) {
     si.check_arg_is_st(1, 0);
-    this->encode_segment_override(w, si.args[0]);
+    this->encode_mem_overrides(w, si.args[0]);
     w.put_u8(0xDC);
     // Note: Not a typo! Apparently 6/7 are actually switched in this case
     this->encode_rm(w, si.args[0], is_r ? 6 : 7);
   } else {
     si.check_arg_is_st(0, 0);
     uint8_t operand_size = si.require_arg_32_or_64(1);
-    this->encode_segment_override(w, si.args[1]);
+    this->encode_mem_overrides(w, si.args[1]);
     if (si.args[1].type == T::FLOAT_REGISTER || operand_size == 4) {
       w.put_u8(0xD8);
     } else {
@@ -6596,7 +7566,7 @@ void X86Emulator::Assembler::asm_fdiv_fdivr(phosg::StringWriter& w, StreamItem& 
 void X86Emulator::Assembler::asm_fdivp_fdivrp(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::FLOAT_REGISTER});
   si.check_arg_is_st(1, 0);
-  this->encode_segment_override(w, si.args[0]);
+  this->encode_mem_overrides(w, si.args[0]);
   bool is_r = (si.op_name == "fdivrp");
   w.put_u8(0xDE);
   this->encode_rm(w, si.args[0], is_r ? 6 : 7);
@@ -6605,7 +7575,7 @@ void X86Emulator::Assembler::asm_fdivp_fdivrp(phosg::StringWriter& w, StreamItem
 void X86Emulator::Assembler::asm_fld(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::MEM_OR_FREG});
   si.check_arg_is_st(0, 0);
-  this->encode_segment_override(w, si.args[1]);
+  this->encode_mem_overrides(w, si.args[1]);
   if (si.args[1].type == T::FLOAT_REGISTER || si.args[1].operand_size == 4) {
     w.put_u8(0xD9);
     this->encode_rm(w, si.args[1], 0);
@@ -6616,7 +7586,7 @@ void X86Emulator::Assembler::asm_fld(phosg::StringWriter& w, StreamItem& si) con
     w.put_u8(0xDD);
     this->encode_rm(w, si.args[1], 0);
   } else {
-    throw std::runtime_error("invalid or unknown operand size");
+    throw std::runtime_error("Invalid or unknown operand size");
   }
 }
 
@@ -6672,22 +7642,26 @@ void X86Emulator::Assembler::asm_fldz(phosg::StringWriter& w, StreamItem& si) co
 void X86Emulator::Assembler::asm_fxch(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
-  this->encode_segment_override(w, si.args[1]);
   w.put_u8(0xD9);
+  this->encode_rm(w, si.args[1], 1);
+}
+
+void X86Emulator::Assembler::asm_fxch7(phosg::StringWriter& w, StreamItem& si) const {
+  si.check_arg_types({T::FLOAT_REGISTER, T::FLOAT_REGISTER});
+  si.check_arg_is_st(0, 0);
+  w.put_u8(0xDF);
   this->encode_rm(w, si.args[1], 1);
 }
 
 void X86Emulator::Assembler::asm_fst_fstp(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({T::MEM_OR_FREG, T::FLOAT_REGISTER});
+  si.check_arg_is_st(1, 0);
   bool is_p = (si.op_name == "fstp");
   if (si.args[0].type == T::FLOAT_REGISTER) {
-    si.check_arg_is_st(0, 0);
-    this->encode_segment_override(w, si.args[1]);
     w.put_u8(0xDD);
-    this->encode_rm(w, si.args[1], is_p ? 3 : 2);
+    this->encode_rm(w, si.args[0], is_p ? 3 : 2);
   } else {
-    si.check_arg_is_st(1, 0);
-    this->encode_segment_override(w, si.args[0]);
+    this->encode_mem_overrides(w, si.args[0]);
     if (si.args[0].operand_size == 10) {
       if (!is_p) {
         throw std::runtime_error("long double values can only be written with the fstp opcode, not fst");
@@ -6700,7 +7674,7 @@ void X86Emulator::Assembler::asm_fst_fstp(phosg::StringWriter& w, StreamItem& si
       } else if (si.args[0].operand_size == 8) {
         w.put_u8(0xDD);
       } else {
-        throw std::runtime_error("invalid or unknown operand size");
+        throw std::runtime_error("Invalid or unknown operand size");
       }
       this->encode_rm(w, si.args[0], is_p ? 3 : 2);
     }
@@ -6780,8 +7754,8 @@ void X86Emulator::Assembler::asm_fxtract(phosg::StringWriter& w, StreamItem& si)
 
 void X86Emulator::Assembler::asm_fprem1(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::FLOAT_REGISTER});
-  si.check_arg_is_st(0, 1);
-  si.check_arg_is_st(1, 0);
+  si.check_arg_is_st(0, 0);
+  si.check_arg_is_st(1, 1);
   w.put_u8(0xD9);
   w.put_u8(0xF5);
 }
@@ -6867,9 +7841,9 @@ void X86Emulator::Assembler::asm_fcmov_mnemonics(phosg::StringWriter& w, StreamI
   try {
     type = mnemonic_to_type.at(mnemonic);
   } catch (const std::out_of_range&) {
-    throw std::runtime_error("invalid fcmov mnemonic");
+    throw std::runtime_error("Invalid fcmov mnemonic");
   }
-  this->encode_segment_override(w, si.args[1]);
+  this->encode_mem_overrides(w, si.args[1]);
   w.put_u8(is_n ? 0xDB : 0xDA);
   this->encode_rm(w, si.args[1], type);
 }
@@ -6892,10 +7866,10 @@ void X86Emulator::Assembler::asm_fiadd_fimul_ficom_ficomp_fisub_fisubr_fidiv_fid
   try {
     type = op_to_type.at(si.op_name);
   } catch (const std::out_of_range&) {
-    throw std::logic_error("invalid opcode name");
+    throw std::logic_error("Invalid opcode name");
   }
 
-  this->encode_segment_override(w, si.args[1]);
+  this->encode_mem_overrides(w, si.args[1]);
   w.put_u8((operand_size == 2) ? 0xDE : 0xDA);
   this->encode_rm(w, si.args[1], type);
 }
@@ -6912,7 +7886,7 @@ void X86Emulator::Assembler::asm_fild(phosg::StringWriter& w, StreamItem& si) co
   si.check_arg_types({T::FLOAT_REGISTER, T::MEMORY_REFERENCE});
   si.check_arg_is_st(0, 0);
   uint8_t operand_size = si.require_arg_16_or_32_or_64(1);
-  this->encode_segment_override(w, si.args[1]);
+  this->encode_mem_overrides(w, si.args[1]);
   if (operand_size == 2) {
     w.put_u8(0xDF);
     this->encode_rm(w, si.args[1], 0);
@@ -6923,7 +7897,7 @@ void X86Emulator::Assembler::asm_fild(phosg::StringWriter& w, StreamItem& si) co
     w.put_u8(0xDF);
     this->encode_rm(w, si.args[1], 5);
   } else {
-    throw std::logic_error("invalid operand size");
+    throw std::logic_error("Invalid operand size");
   }
 }
 
@@ -6931,7 +7905,7 @@ void X86Emulator::Assembler::asm_fist_fistp_fisttp(phosg::StringWriter& w, Strea
   si.check_arg_types({T::MEMORY_REFERENCE, T::FLOAT_REGISTER});
   si.check_arg_is_st(1, 0);
 
-  this->encode_segment_override(w, si.args[0]);
+  this->encode_mem_overrides(w, si.args[0]);
   if (si.op_name.ends_with("ttp")) {
     uint8_t operand_size = si.require_arg_16_or_32_or_64(0);
     if (operand_size == 2) {
@@ -6941,7 +7915,7 @@ void X86Emulator::Assembler::asm_fist_fistp_fisttp(phosg::StringWriter& w, Strea
     } else if (operand_size == 8) {
       w.put_u8(0xDD);
     } else {
-      throw std::logic_error("invalid operand size");
+      throw std::logic_error("Invalid operand size");
     }
     this->encode_rm(w, si.args[0], 1);
 
@@ -6957,7 +7931,7 @@ void X86Emulator::Assembler::asm_fist_fistp_fisttp(phosg::StringWriter& w, Strea
       w.put_u8(0xDF);
       this->encode_rm(w, si.args[0], 7);
     } else {
-      throw std::logic_error("invalid operand size");
+      throw std::logic_error("Invalid operand size");
     }
 
   } else {
@@ -6967,7 +7941,7 @@ void X86Emulator::Assembler::asm_fist_fistp_fisttp(phosg::StringWriter& w, Strea
     } else if (operand_size == 4) {
       w.put_u8(0xDB);
     } else {
-      throw std::logic_error("invalid operand size");
+      throw std::logic_error("Invalid operand size");
     }
     this->encode_rm(w, si.args[0], 2);
   }
@@ -6991,9 +7965,15 @@ void X86Emulator::Assembler::asm_fnsetpm(phosg::StringWriter& w, StreamItem& si)
   w.put_u8(0xE4);
 }
 
+void X86Emulator::Assembler::asm_frstpm(phosg::StringWriter& w, StreamItem& si) const {
+  si.check_arg_types({});
+  w.put_u8(0xDB);
+  w.put_u8(0xE5);
+}
+
 void X86Emulator::Assembler::asm_ffree_ffreep(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER});
-  this->encode_segment_override(w, si.args[0]);
+  this->encode_mem_overrides(w, si.args[0]);
   w.put_u8(si.op_name.ends_with("p") ? 0xDF : 0xDD);
   this->encode_rm(w, si.args[0], 0);
 }
@@ -7001,7 +7981,7 @@ void X86Emulator::Assembler::asm_ffree_ffreep(phosg::StringWriter& w, StreamItem
 void X86Emulator::Assembler::asm_fucom_fucomi_fucomp_fucomip(phosg::StringWriter& w, StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
-  this->encode_segment_override(w, si.args[0]);
+  this->encode_mem_overrides(w, si.args[0]);
   bool is_p = si.op_name.ends_with("p");
   bool is_i = si.op_name.ends_with("i") || si.op_name.ends_with("ip");
   w.put_u8(is_i ? (is_p ? 0xDF : 0xDB) : 0xDD);
@@ -7012,9 +7992,9 @@ void X86Emulator::Assembler::asm_fbld(phosg::StringWriter& w, StreamItem& si) co
   si.check_arg_types({T::FLOAT_REGISTER, T::MEMORY_REFERENCE});
   si.check_arg_is_st(0, 0);
   if ((si.args[1].operand_size != 0) && (si.args[1].operand_size != 10)) {
-    throw std::runtime_error("invalid operand size");
+    throw std::runtime_error("Invalid operand size");
   }
-  this->encode_segment_override(w, si.args[1]);
+  this->encode_mem_overrides(w, si.args[1]);
   w.put_u8(0xDF);
   this->encode_rm(w, si.args[1], 4);
 }
@@ -7023,9 +8003,9 @@ void X86Emulator::Assembler::asm_fbstp(phosg::StringWriter& w, StreamItem& si) c
   si.check_arg_types({T::MEMORY_REFERENCE, T::FLOAT_REGISTER});
   si.check_arg_is_st(1, 0);
   if ((si.args[0].operand_size != 0) && (si.args[0].operand_size != 10)) {
-    throw std::runtime_error("invalid operand size");
+    throw std::runtime_error("Invalid operand size");
   }
-  this->encode_segment_override(w, si.args[0]);
+  this->encode_mem_overrides(w, si.args[0]);
   w.put_u8(0xDF);
   this->encode_rm(w, si.args[0], 6);
 }
@@ -7068,6 +8048,8 @@ const std::unordered_map<std::string, X86Emulator::Assembler::AssembleFunction> 
     {"btr", &X86Emulator::Assembler::asm_bt_bts_btr_btc},
     {"bts", &X86Emulator::Assembler::asm_bt_bts_btr_btc},
     {"call", &X86Emulator::Assembler::asm_call_jmp},
+    {"callw", &X86Emulator::Assembler::asm_call_jmp},
+    {"call16", &X86Emulator::Assembler::asm_call_jmp},
     {"cbw", &X86Emulator::Assembler::asm_cbw_cwde},
     {"cdq", &X86Emulator::Assembler::asm_cwd_cdq},
     {"clc", &X86Emulator::Assembler::asm_clc},
@@ -7122,6 +8104,7 @@ const std::unordered_map<std::string, X86Emulator::Assembler::AssembleFunction> 
     {"div", &X86Emulator::Assembler::asm_div_idiv},
     {"ds", &X86Emulator::Assembler::asm_ds},
     {"enter", &X86Emulator::Assembler::asm_enter},
+    {"enterw", &X86Emulator::Assembler::asm_enter},
     {"es", &X86Emulator::Assembler::asm_es},
     {"f2xm1", &X86Emulator::Assembler::asm_f2xm1},
     {"fabs", &X86Emulator::Assembler::asm_fabs},
@@ -7194,6 +8177,7 @@ const std::unordered_map<std::string, X86Emulator::Assembler::AssembleFunction> 
     {"fptan", &X86Emulator::Assembler::asm_fptan},
     {"frndint", &X86Emulator::Assembler::asm_frndint},
     {"frstor", &X86Emulator::Assembler::asm_fsave_fnsave_frstor},
+    {"frstpm", &X86Emulator::Assembler::asm_frstpm},
     {"fs", &X86Emulator::Assembler::asm_fs},
     {"fsave", &X86Emulator::Assembler::asm_fsave_fnsave_frstor},
     {"fscale", &X86Emulator::Assembler::asm_fscale},
@@ -7218,6 +8202,7 @@ const std::unordered_map<std::string, X86Emulator::Assembler::AssembleFunction> 
     {"fwait", &X86Emulator::Assembler::asm_fwait},
     {"fxam", &X86Emulator::Assembler::asm_fxam},
     {"fxch", &X86Emulator::Assembler::asm_fxch},
+    {"fxch7", &X86Emulator::Assembler::asm_fxch7},
     {"fxrstor", &X86Emulator::Assembler::asm_fxsave_fxrstor},
     {"fxsave", &X86Emulator::Assembler::asm_fxsave_fxrstor},
     {"fxtract", &X86Emulator::Assembler::asm_fxtract},
@@ -7237,59 +8222,159 @@ const std::unordered_map<std::string, X86Emulator::Assembler::AssembleFunction> 
     {"into", &X86Emulator::Assembler::asm_into},
     {"iret", &X86Emulator::Assembler::asm_iret},
     {"ja", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jaw", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"ja16", &X86Emulator::Assembler::asm_j_mnemonics},
     {"jae", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jaew", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jae16", &X86Emulator::Assembler::asm_j_mnemonics},
     {"jb", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jbw", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jb16", &X86Emulator::Assembler::asm_j_mnemonics},
     {"jbe", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jbew", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jbe16", &X86Emulator::Assembler::asm_j_mnemonics},
     {"jc", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jcw", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jc16", &X86Emulator::Assembler::asm_j_mnemonics},
     {"jcxz", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
+    {"jcxzw", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
+    {"jcxz16", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
     {"je", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jew", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"je16", &X86Emulator::Assembler::asm_j_mnemonics},
     {"jecxz", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
+    {"jecxzw", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
+    {"jecxz16", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
     {"jg", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jgw", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jg16", &X86Emulator::Assembler::asm_j_mnemonics},
     {"jge", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jgew", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jge16", &X86Emulator::Assembler::asm_j_mnemonics},
     {"jl", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jlw", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jl16", &X86Emulator::Assembler::asm_j_mnemonics},
     {"jle", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jlew", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jle16", &X86Emulator::Assembler::asm_j_mnemonics},
     {"jmp", &X86Emulator::Assembler::asm_call_jmp},
+    {"jmpw", &X86Emulator::Assembler::asm_call_jmp},
+    {"jmp16", &X86Emulator::Assembler::asm_call_jmp},
     {"jna", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jnaw", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jna16", &X86Emulator::Assembler::asm_j_mnemonics},
     {"jnae", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jnaew", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jnae16", &X86Emulator::Assembler::asm_j_mnemonics},
     {"jnb", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jnbw", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jnb16", &X86Emulator::Assembler::asm_j_mnemonics},
     {"jnbe", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jnbew", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jnbe16", &X86Emulator::Assembler::asm_j_mnemonics},
     {"jnc", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jncw", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jnc16", &X86Emulator::Assembler::asm_j_mnemonics},
     {"jne", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jnew", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jne16", &X86Emulator::Assembler::asm_j_mnemonics},
     {"jng", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jngw", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jng16", &X86Emulator::Assembler::asm_j_mnemonics},
     {"jnge", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jngew", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jnge16", &X86Emulator::Assembler::asm_j_mnemonics},
     {"jnl", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jnlw", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jnl16", &X86Emulator::Assembler::asm_j_mnemonics},
     {"jnle", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jnlew", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jnle16", &X86Emulator::Assembler::asm_j_mnemonics},
     {"jno", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jnow", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jno16", &X86Emulator::Assembler::asm_j_mnemonics},
     {"jnp", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jnpw", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jnp16", &X86Emulator::Assembler::asm_j_mnemonics},
     {"jns", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jnsw", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jns16", &X86Emulator::Assembler::asm_j_mnemonics},
     {"jnz", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jnzw", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jnz16", &X86Emulator::Assembler::asm_j_mnemonics},
     {"jo", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jow", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jo16", &X86Emulator::Assembler::asm_j_mnemonics},
     {"jp", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jpw", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jp16", &X86Emulator::Assembler::asm_j_mnemonics},
     {"jpe", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jpew", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jpe16", &X86Emulator::Assembler::asm_j_mnemonics},
     {"jpo", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jpow", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jpo16", &X86Emulator::Assembler::asm_j_mnemonics},
     {"js", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jsw", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"js16", &X86Emulator::Assembler::asm_j_mnemonics},
     {"jz", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jzw", &X86Emulator::Assembler::asm_j_mnemonics},
+    {"jz16", &X86Emulator::Assembler::asm_j_mnemonics},
     {"lahf", &X86Emulator::Assembler::asm_lahf_sahf},
     {"lea", &X86Emulator::Assembler::asm_lea},
     {"leave", &X86Emulator::Assembler::asm_leave},
-    {"lock", &X86Emulator::Assembler::asm_lock},
+    {"leavew", &X86Emulator::Assembler::asm_leave},
     {"lods", &X86Emulator::Assembler::asm_ins_outs_movs_cmps_stos_lods_scas_mnemonics},
     {"lodsb", &X86Emulator::Assembler::asm_ins_outs_movs_cmps_stos_lods_scas_mnemonics},
     {"lodsd", &X86Emulator::Assembler::asm_ins_outs_movs_cmps_stos_lods_scas_mnemonics},
     {"lodsw", &X86Emulator::Assembler::asm_ins_outs_movs_cmps_stos_lods_scas_mnemonics},
     {"loop", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
+    {"loopcx", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
+    {"loopw", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
+    {"loop16", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
+    {"loopcxw", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
+    {"loopcx16", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
     {"loope", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
+    {"loopecx", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
+    {"loopew", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
+    {"loope16", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
+    {"loopecxw", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
+    {"loopecx16", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
     {"loopne", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
+    {"loopnecx", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
+    {"loopnew", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
+    {"loopne16", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
+    {"loopnecxw", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
+    {"loopnecx16", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
     {"loopnz", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
+    {"loopnzcx", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
+    {"loopnzw", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
+    {"loopnz16", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
+    {"loopnzcxw", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
+    {"loopnzcx16", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
     {"loopz", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
+    {"loopzcx", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
+    {"loopzw", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
+    {"loopz16", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
+    {"loopzcxw", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
+    {"loopzcx16", &X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics},
     {"mov", &X86Emulator::Assembler::asm_mov},
     {"movbe", &X86Emulator::Assembler::asm_movbe},
     {"movs", &X86Emulator::Assembler::asm_ins_outs_movs_cmps_stos_lods_scas_mnemonics},
     {"movsb", &X86Emulator::Assembler::asm_ins_outs_movs_cmps_stos_lods_scas_mnemonics},
-    {"movsd", &X86Emulator::Assembler::asm_ins_outs_movs_cmps_stos_lods_scas_mnemonics},
+    // See comment in asm_movups_movss_movupd_movsd
+    // {"movsd", &X86Emulator::Assembler::asm_ins_outs_movs_cmps_stos_lods_scas_mnemonics},
     {"movsw", &X86Emulator::Assembler::asm_ins_outs_movs_cmps_stos_lods_scas_mnemonics},
     {"movsx", &X86Emulator::Assembler::asm_movsx_movzx},
     {"movzx", &X86Emulator::Assembler::asm_movsx_movzx},
+    {"movups", &X86Emulator::Assembler::asm_movups_movss_movupd_movsd},
+    {"movss", &X86Emulator::Assembler::asm_movups_movss_movupd_movsd},
+    {"movupd", &X86Emulator::Assembler::asm_movups_movss_movupd_movsd},
+    {"movsd", &X86Emulator::Assembler::asm_movups_movss_movupd_movsd},
+    {"movd", &X86Emulator::Assembler::asm_movd},
+    {"movq", &X86Emulator::Assembler::asm_movq},
+    {"movdqa", &X86Emulator::Assembler::asm_movdqa_movdqu},
+    {"movdqu", &X86Emulator::Assembler::asm_movdqa_movdqu},
     {"mul", &X86Emulator::Assembler::asm_imul_mul},
     {"neg", &X86Emulator::Assembler::asm_neg_not},
     {"nop", &X86Emulator::Assembler::asm_nop},
@@ -7300,26 +8385,42 @@ const std::unordered_map<std::string, X86Emulator::Assembler::AssembleFunction> 
     {"outsb", &X86Emulator::Assembler::asm_ins_outs_movs_cmps_stos_lods_scas_mnemonics},
     {"outsd", &X86Emulator::Assembler::asm_ins_outs_movs_cmps_stos_lods_scas_mnemonics},
     {"outsw", &X86Emulator::Assembler::asm_ins_outs_movs_cmps_stos_lods_scas_mnemonics},
+    {"prefetchnta", &X86Emulator::Assembler::asm_prefetches},
+    {"prefetcht0", &X86Emulator::Assembler::asm_prefetches},
+    {"prefetcht1", &X86Emulator::Assembler::asm_prefetches},
+    {"prefetcht2", &X86Emulator::Assembler::asm_prefetches},
     {"pop", &X86Emulator::Assembler::asm_pop_push},
-    {"popa", &X86Emulator::Assembler::asm_popa_popad},
-    {"popad", &X86Emulator::Assembler::asm_popa_popad},
+    {"popw", &X86Emulator::Assembler::asm_pop_push},
+    {"pop16", &X86Emulator::Assembler::asm_pop_push},
+    {"popa", &X86Emulator::Assembler::asm_popaw_popad},
+    {"popad", &X86Emulator::Assembler::asm_popaw_popad},
+    {"popaw", &X86Emulator::Assembler::asm_popaw_popad},
+    {"popa16", &X86Emulator::Assembler::asm_popaw_popad},
     {"popcnt", &X86Emulator::Assembler::asm_popcnt},
-    {"popf", &X86Emulator::Assembler::asm_popf_popfd},
-    {"popfd", &X86Emulator::Assembler::asm_popf_popfd},
+    {"popf", &X86Emulator::Assembler::asm_popfw_popfd},
+    {"popfd", &X86Emulator::Assembler::asm_popfw_popfd},
+    {"popfw", &X86Emulator::Assembler::asm_popfw_popfd},
+    {"popf16", &X86Emulator::Assembler::asm_popfw_popfd},
     {"push", &X86Emulator::Assembler::asm_pop_push},
-    {"pusha", &X86Emulator::Assembler::asm_pusha_pushad},
-    {"pushad", &X86Emulator::Assembler::asm_pusha_pushad},
-    {"pushf", &X86Emulator::Assembler::asm_pushf_pushfd},
-    {"pushfd", &X86Emulator::Assembler::asm_pushf_pushfd},
+    {"pushw", &X86Emulator::Assembler::asm_pop_push},
+    {"push16", &X86Emulator::Assembler::asm_pop_push},
+    {"pusha", &X86Emulator::Assembler::asm_pushaw_pushad},
+    {"pushad", &X86Emulator::Assembler::asm_pushaw_pushad},
+    {"pushaw", &X86Emulator::Assembler::asm_pushaw_pushad},
+    {"pusha16", &X86Emulator::Assembler::asm_pushaw_pushad},
+    {"pushf", &X86Emulator::Assembler::asm_pushfw_pushfd},
+    {"pushfd", &X86Emulator::Assembler::asm_pushfw_pushfd},
+    {"pushfw", &X86Emulator::Assembler::asm_pushfw_pushfd},
+    {"pushf16", &X86Emulator::Assembler::asm_pushfw_pushfd},
     {"rcl", &X86Emulator::Assembler::asm_rol_ror_rcl_rcr_shl_sal_shr_sar},
     {"rcr", &X86Emulator::Assembler::asm_rol_ror_rcl_rcr_shl_sal_shr_sar},
     {"rdtsc", &X86Emulator::Assembler::asm_rdtsc},
-    {"repe", &X86Emulator::Assembler::asm_rep_mnemomics},
-    {"repne", &X86Emulator::Assembler::asm_rep_mnemomics},
-    {"repnz", &X86Emulator::Assembler::asm_rep_mnemomics},
-    {"repz", &X86Emulator::Assembler::asm_rep_mnemomics},
     {"ret", &X86Emulator::Assembler::asm_ret},
     {"retf", &X86Emulator::Assembler::asm_ret},
+    {"retw", &X86Emulator::Assembler::asm_ret},
+    {"ret16", &X86Emulator::Assembler::asm_ret},
+    {"retfw", &X86Emulator::Assembler::asm_ret},
+    {"retf16", &X86Emulator::Assembler::asm_ret},
     {"rol", &X86Emulator::Assembler::asm_rol_ror_rcl_rcr_shl_sal_shr_sar},
     {"ror", &X86Emulator::Assembler::asm_rol_ror_rcl_rcr_shl_sal_shr_sar},
     {"sahf", &X86Emulator::Assembler::asm_lahf_sahf},
@@ -7392,153 +8493,185 @@ AssembleResult X86Emulator::assemble(
   return a.assemble(text, get_include);
 }
 
-struct OpcodeIterator {
-  size_t advance_count = 0;
-  std::string data;
-  size_t random_iters_remaining = 0;
-  std::set<std::pair<uint32_t, size_t>> random_offsets;
+bool X86Emulator::test_assembler(
+    const std::string& start_opcode, size_t max_threads, bool stop_on_failure, bool verbose) {
+  if (max_threads == 0) {
+    max_threads = std::max<size_t>(1, std::thread::hardware_concurrency());
+  }
+
+  struct OpcodeIterator {
+    size_t advance_count = 0;
+    std::string data;
+    size_t random_iters_remaining = 0;
+    std::set<std::pair<uint32_t, size_t>> random_offsets;
+
+    OpcodeIterator(const std::string& start_opcode) : data(start_opcode) {
+      if (data.empty()) {
+        data.push_back('\x00');
+      }
+    }
+
+    static bool is_prefix_byte(uint8_t v) {
+      static const phosg::be_uint64_t data[4] = {
+          0x4040404000000000, 0x000000F000000000, 0x0000000008000000, 0x000D000000000000};
+      return (data[v >> 6] >> (v & 0x3F)) & 1;
+    }
+
+    bool done() const {
+      return this->data.empty();
+    }
+
+    void lengthen() {
+      if (data.size() >= 15) {
+        throw std::logic_error("Data too long");
+      }
+      this->data.push_back('\x00');
+    }
+    void shorten() {
+      this->data.pop_back();
+    }
+    void advance() {
+      if (!this->random_offsets.empty() && (this->random_iters_remaining > 0)) {
+        for (const auto& [offset, size] : this->random_offsets) {
+          for (size_t z = 0; z < size; z++) {
+            this->data[offset + z] = phosg::random_object<uint8_t>();
+          }
+        }
+        this->random_iters_remaining--;
+
+      } else {
+        if (!this->random_offsets.empty()) {
+          for (const auto& [offset, size] : this->random_offsets) {
+            for (size_t z = 0; z < size; z++) {
+              this->data[offset + z] = 0xFF;
+            }
+          }
+          this->random_offsets.clear();
+        }
+
+        while (!this->data.empty() && (static_cast<uint8_t>(this->data.back()) == 0xFF)) {
+          this->data.pop_back();
+        }
+        if (!this->data.empty()) {
+          this->data.back()++;
+          // Don't allow more than one prefix byte at a time
+          while (this->data.size() == 2 && this->is_prefix_byte(this->data[0]) && this->is_prefix_byte(this->data[1])) {
+            this->data.back()++;
+          }
+        }
+      }
+
+      this->advance_count++;
+    }
+
+    void start_random(const std::set<std::pair<uint32_t, size_t>>& offsets, size_t count) {
+      this->random_offsets = offsets;
+      this->random_iters_remaining = count;
+    }
+    bool in_random() const {
+      return !this->random_offsets.empty();
+    }
+  };
 
   struct SegmentStats {
     size_t num_opcodes = 0;
     size_t num_errors = 0;
     size_t num_invalid = 0;
     size_t num_unknown = 0;
+    SegmentStats& operator+=(const SegmentStats& other) {
+      this->num_opcodes += other.num_opcodes;
+      this->num_errors += other.num_errors;
+      this->num_invalid += other.num_invalid;
+      this->num_unknown += other.num_unknown;
+      return *this;
+    }
+    bool empty() const {
+      return (this->num_opcodes == 0);
+    }
   };
-  std::array<SegmentStats, 0x100> segment_stats;
-  std::array<SegmentStats, 0x100> segment_stats_0F;
 
-  OpcodeIterator(const std::string& start_opcode) : data(start_opcode) {
-    if (data.empty()) {
-      data.push_back('\x00');
-    }
-  }
+  struct ThreadContext {
+    size_t thread_index;
+    std::array<SegmentStats, 0x100> segment_stats;
+    std::array<SegmentStats, 0x100> segment_stats_0F;
+    std::thread th;
+  };
 
-  static bool is_prefix_byte(uint8_t v) {
-    static const phosg::be_uint64_t data[4] = {
-        0x4040404000000000, 0x000000F000000000, 0x0000000008000000, 0x000D000000000000};
-    return (data[v >> 6] >> (v & 0x3F)) & 1;
-  }
-
-  SegmentStats& stats() {
-    if (this->data.empty()) {
-      throw std::logic_error("Iterator is exhausted; no stats available");
-    }
-    return ((this->data[0] == 0x0F) && (this->data.size() > 1))
-        ? this->segment_stats_0F[static_cast<uint8_t>(this->data[1])]
-        : this->segment_stats[static_cast<uint8_t>(this->data[0])];
-  }
-  void print_stats() const {
-    for (size_t z = 0; z < 0x100; z++) {
-      const auto& stats = this->segment_stats[z];
-      phosg::fwrite_fmt(stderr, "[{:02X}] {:>10} opcodes, {:>10} errors, {:>10} invalid, {:>10} unknown\n",
-          z, stats.num_opcodes, stats.num_errors, stats.num_invalid, stats.num_unknown);
-    }
-    for (size_t z = 0; z < 0x100; z++) {
-      const auto& stats = this->segment_stats_0F[z];
-      phosg::fwrite_fmt(stderr, "[0F{:02X}] {:>10} opcodes, {:>10} errors, {:>10} invalid, {:>10} unknown\n",
-          z, stats.num_opcodes, stats.num_errors, stats.num_invalid, stats.num_unknown);
-    }
-  }
-
-  bool done() const {
-    return this->data.empty();
-  }
-
-  void lengthen() {
-    if (data.size() >= 15) {
-      throw std::logic_error("Data too long");
-    }
-    this->data.push_back('\x00');
-  }
-  void shorten() {
-    this->data.pop_back();
-  }
-  void advance() {
-    if (!this->random_offsets.empty() && (this->random_iters_remaining > 0)) {
-      for (const auto& [offset, size] : this->random_offsets) {
-        for (size_t z = 0; z < size; z++) {
-          this->data[offset + z] = phosg::random_object<uint8_t>();
-        }
-      }
-      this->random_iters_remaining--;
-
-    } else {
-      if (!this->random_offsets.empty()) {
-        for (const auto& [offset, size] : this->random_offsets) {
-          for (size_t z = 0; z < size; z++) {
-            this->data[offset + z] = 0xFF;
-          }
-        }
-        this->random_offsets.clear();
-      }
-
-      while (!this->data.empty() && (static_cast<uint8_t>(this->data.back()) == 0xFF)) {
-        this->data.pop_back();
-      }
-      if (!this->data.empty()) {
-        this->data.back()++;
-        // Don't allow more than one prefix byte at a time
-        while (this->data.size() == 2 && this->is_prefix_byte(this->data[0]) && this->is_prefix_byte(this->data[1])) {
-          this->data.back()++;
-        }
-      }
-    }
-
-    this->advance_count++;
-  }
-
-  void start_random(const std::set<std::pair<uint32_t, size_t>>& offsets, size_t count) {
-    this->random_offsets = offsets;
-    this->random_iters_remaining = count;
-  }
-  bool in_random() const {
-    return !this->random_offsets.empty();
-  }
-};
-
-bool X86Emulator::test_assembler(const std::string& start_opcode, bool stop_on_failure, bool verbose) {
   auto hex_str = [](const std::string& data) -> std::string {
     return phosg::format_data_string(data, phosg::FormatDataStringFlags::HEX_ONLY);
   };
-  OpcodeIterator it(start_opcode);
-  auto should_print = [&]() -> bool {
-    return (verbose || ((it.advance_count & 0xFFFF) == 0));
-  };
 
-  bool ret = true;
-  while (!it.done()) {
-    auto disassembly = X86Emulator::disassemble_structured(it.data.data(), it.data.size());
-    if (disassembly.segments.empty()) {
-      throw std::logic_error(std::format("Structured disassembly of non-empty string {} produced no segments",
-          hex_str(it.data)));
-    } else if (disassembly.segments[0].disassembly.contains(".incomplete")) {
-      if (should_print()) {
-        phosg::fwritex(stderr, phosg::format_color_escape(phosg::TerminalFormat::FG_WHITE, phosg::TerminalFormat::END));
-        phosg::fwrite_fmt(stderr, "{:<20}  INC\n", hex_str(it.data));
-        phosg::fwritex(stderr, phosg::format_color_escape(phosg::TerminalFormat::NORMAL, phosg::TerminalFormat::END));
+  std::mutex it_lock;
+  OpcodeIterator it(start_opcode);
+  std::atomic<bool> ret = true;
+  std::atomic<bool> should_exit = false;
+  auto thread_fn = [&](ThreadContext& ctx) -> void {
+    while (!should_exit) {
+      std::string data;
+      ResourceDASM::DisassembleResult disassembly;
+      bool should_print;
+      {
+        std::lock_guard g(it_lock);
+        if (it.done()) {
+          should_exit = true;
+          break;
+        }
+        if (it.data.empty()) {
+          ret = false;
+          should_exit = true;
+          phosg::log_error_f("OpcodeIterator produced empty data string");
+          break;
+        }
+        should_print = (verbose || ((it.advance_count & 0xFFFF) == 0));
+        data = it.data;
+        disassembly = X86Emulator::disassemble_structured(data.data(), data.size());
+        if (disassembly.segments.empty()) {
+          ret = false;
+          should_exit = true;
+          phosg::log_error_f("OpcodeIterator produced empty data string");
+          break;
+        } else if (disassembly.segments[0].disassembly.contains(".incomplete")) {
+          if (should_print) {
+            phosg::fwritex(stderr, phosg::format_color_escape(phosg::TerminalFormat::FG_WHITE, phosg::TerminalFormat::END));
+            phosg::fwrite_fmt(stderr, "\x1B[K{:<20}  SHORT\n", hex_str(it.data));
+            phosg::fwritex(stderr, phosg::format_color_escape(phosg::TerminalFormat::NORMAL, phosg::TerminalFormat::END));
+          }
+          it.lengthen();
+          continue;
+        } else if (disassembly.segments.size() > 1) {
+          if (should_print) {
+            phosg::fwritex(stderr, phosg::format_color_escape(phosg::TerminalFormat::FG_WHITE, phosg::TerminalFormat::END));
+            phosg::fwrite_fmt(stderr, "\x1B[K{:<20}  LONG\n", hex_str(it.data));
+            phosg::fwritex(stderr, phosg::format_color_escape(phosg::TerminalFormat::NORMAL, phosg::TerminalFormat::END));
+          }
+          it.shorten();
+          continue;
+        }
+
+        // TODO: We probably should check all possible values for r/m disp32 (even if only for one opcode where it
+        // appears), but that would be very slow
+        if (!disassembly.segments[0].imm_offsets.empty() && !it.in_random()) {
+          it.start_random(disassembly.segments[0].imm_offsets, 0x10);
+        }
+        it.advance();
       }
-      it.lengthen();
-    } else if (disassembly.segments.size() > 1) {
-      if (should_print()) {
-        phosg::fwritex(stderr, phosg::format_color_escape(phosg::TerminalFormat::FG_WHITE, phosg::TerminalFormat::END));
-        phosg::fwrite_fmt(stderr, "{:<20}  LONG\n", hex_str(it.data));
-        phosg::fwritex(stderr, phosg::format_color_escape(phosg::TerminalFormat::NORMAL, phosg::TerminalFormat::END));
-      }
-      it.shorten();
-    } else {
-      auto& stats = it.stats();
+
+      auto& stats = ((data[0] == 0x0F) && (data.size() > 1))
+          ? ctx.segment_stats_0F[static_cast<uint8_t>(data[1])]
+          : ctx.segment_stats[static_cast<uint8_t>(data[0])];
+
       stats.num_opcodes++;
       if (disassembly.segments[0].disassembly.contains(".invalid")) {
-        if (should_print()) {
+        if (should_print) {
           phosg::fwritex(stderr, phosg::format_color_escape(phosg::TerminalFormat::FG_GREEN, phosg::TerminalFormat::BOLD, phosg::TerminalFormat::END));
-          phosg::fwrite_fmt(stderr, "{:<20}  INV   {}\n", hex_str(it.data), disassembly.segments[0].disassembly);
+          phosg::fwrite_fmt(stderr, "\x1B[K{:<20}  INV   {}\n", hex_str(data), disassembly.segments[0].disassembly);
           phosg::fwritex(stderr, phosg::format_color_escape(phosg::TerminalFormat::NORMAL, phosg::TerminalFormat::END));
         }
         stats.num_invalid++;
       } else if (disassembly.segments[0].disassembly.contains(".unknown")) {
-        if (should_print()) {
+        if (should_print) {
           phosg::fwritex(stderr, phosg::format_color_escape(phosg::TerminalFormat::FG_RED, phosg::TerminalFormat::BOLD, phosg::TerminalFormat::END));
-          phosg::fwrite_fmt(stderr, "{:<20}  UNKN  {}\n", hex_str(it.data), disassembly.segments[0].disassembly);
+          phosg::fwrite_fmt(stderr, "\x1B[K{:<20}  UNKN  {}\n", hex_str(data), disassembly.segments[0].disassembly);
           phosg::fwritex(stderr, phosg::format_color_escape(phosg::TerminalFormat::NORMAL, phosg::TerminalFormat::END));
         }
         stats.num_unknown++;
@@ -7547,10 +8680,10 @@ bool X86Emulator::test_assembler(const std::string& start_opcode, bool stop_on_f
         try {
           assembled = X86Emulator::assemble(disassembly.segments[0].disassembly).code;
         } catch (const std::exception& e) {
-          if (should_print()) {
+          if (should_print || stop_on_failure) {
             phosg::fwritex(stderr, phosg::format_color_escape(phosg::TerminalFormat::FG_RED, phosg::TerminalFormat::BOLD, phosg::TerminalFormat::END));
-            phosg::fwrite_fmt(stderr, "{:<20}  FAIL  {}  (error: {})\n",
-                hex_str(it.data), disassembly.segments[0].disassembly, e.what());
+            phosg::fwrite_fmt(stderr, "\x1B[K{:<20}  FAIL  {}  (error: {})\n",
+                hex_str(data), disassembly.segments[0].disassembly, e.what());
             phosg::fwritex(stderr, phosg::format_color_escape(phosg::TerminalFormat::NORMAL, phosg::TerminalFormat::END));
           }
         }
@@ -7558,10 +8691,10 @@ bool X86Emulator::test_assembler(const std::string& start_opcode, bool stop_on_f
           stats.num_errors++;
           ret = false;
           if (stop_on_failure) {
-            return false;
+            should_exit = true;
           }
 
-        } else if (assembled != it.data) {
+        } else if (assembled != data) {
           // It could be an alias (e.g. mov rD, [rS] where rS is in the index reg position); check for that before
           // deeming it incorrect
           auto alias_disassembly = X86Emulator::disassemble_structured(assembled.data(), assembled.size());
@@ -7576,19 +8709,24 @@ bool X86Emulator::test_assembler(const std::string& start_opcode, bool stop_on_f
           }
 
           if (alias_assembled.empty()) {
-            if (should_print()) {
+            if (should_print || stop_on_failure) {
               phosg::fwritex(stderr, phosg::format_color_escape(phosg::TerminalFormat::FG_RED, phosg::TerminalFormat::BOLD, phosg::TerminalFormat::END));
-              phosg::fwrite_fmt(stderr, "{:<20}  AFL   {}  (assembled: {}; alias: {}; error: {})\n",
-                  hex_str(it.data), disassembly.segments[0].disassembly, hex_str(assembled),
+              phosg::fwrite_fmt(stderr, "\x1B[K{:<20}  AFL   {}  (assembled: {}; alias: {}; error: {})\n",
+                  hex_str(data), disassembly.segments[0].disassembly, hex_str(assembled),
                   alias_disassembly.segments[0].disassembly, exc_msg);
               phosg::fwritex(stderr, phosg::format_color_escape(phosg::TerminalFormat::NORMAL, phosg::TerminalFormat::END));
             }
+            stats.num_errors++;
+            ret = false;
+            if (stop_on_failure) {
+              should_exit = true;
+            }
           } else if ((alias_assembled != assembled) ||
               (alias_disassembly.segments[0].disassembly != disassembly.segments[0].disassembly)) {
-            if (should_print()) {
+            if (should_print || stop_on_failure) {
               phosg::fwritex(stderr, phosg::format_color_escape(phosg::TerminalFormat::FG_RED, phosg::TerminalFormat::BOLD, phosg::TerminalFormat::END));
-              phosg::fwrite_fmt(stderr, "{:<20}  {:c}CHG  {}  (assembled: {}; alias: {} => {})\n",
-                  hex_str(it.data),
+              phosg::fwrite_fmt(stderr, "\x1B[K{:<20}  {:c}CHG  {}  (assembled: {}; alias: {} => {})\n",
+                  hex_str(data),
                   (alias_disassembly.segments[0].disassembly != disassembly.segments[0].disassembly) ? 'A' : 'D',
                   disassembly.segments[0].disassembly, hex_str(assembled), hex_str(alias_assembled),
                   alias_disassembly.segments[0].disassembly);
@@ -7597,31 +8735,78 @@ bool X86Emulator::test_assembler(const std::string& start_opcode, bool stop_on_f
             stats.num_errors++;
             ret = false;
             if (stop_on_failure) {
-              return false;
+              should_exit = true;
             }
-          } else if (should_print()) {
+          } else if (should_print) {
             phosg::fwritex(stderr, phosg::format_color_escape(phosg::TerminalFormat::FG_YELLOW, phosg::TerminalFormat::BOLD, phosg::TerminalFormat::END));
-            phosg::fwrite_fmt(stderr, "{:<20}  ALIS  {}  (alias: {})\n",
-                hex_str(it.data), disassembly.segments[0].disassembly, hex_str(assembled));
+            phosg::fwrite_fmt(stderr, "\x1B[K{:<20}  ALIS  {}  (alias: {})\n",
+                hex_str(data), disassembly.segments[0].disassembly, hex_str(assembled));
             phosg::fwritex(stderr, phosg::format_color_escape(phosg::TerminalFormat::NORMAL, phosg::TerminalFormat::END));
           }
-        } else if (should_print()) {
+        } else if (should_print) {
           phosg::fwritex(stderr, phosg::format_color_escape(phosg::TerminalFormat::FG_GREEN, phosg::TerminalFormat::BOLD, phosg::TerminalFormat::END));
-          phosg::fwrite_fmt(stderr, "{:<20}  OK    {}\n", hex_str(it.data), disassembly.segments[0].disassembly);
+          phosg::fwrite_fmt(stderr, "\x1B[K{:<20}  OK    {}\n", hex_str(data), disassembly.segments[0].disassembly);
           phosg::fwritex(stderr, phosg::format_color_escape(phosg::TerminalFormat::NORMAL, phosg::TerminalFormat::END));
         }
       }
+    }
+  };
 
-      // TODO: We probably should check all possible values for r/m disp32 (even if only for one opcode where it
-      // appears), but that would be very slow
-      if (!disassembly.segments[0].imm_offsets.empty() && !it.in_random()) {
-        it.start_random(disassembly.segments[0].imm_offsets, 0x10);
+  std::vector<ThreadContext> thread_contexts(max_threads);
+  if (thread_contexts.size() == 1) {
+    thread_fn(thread_contexts[0]);
+  } else {
+    uint64_t start_time = phosg::now();
+    for (auto& ctx : thread_contexts) {
+      ctx.th = std::thread(thread_fn, std::ref(ctx));
+    }
+    while (!should_exit) {
+      uint64_t elapsed_time = phosg::now() - start_time;
+      std::string data;
+      size_t advance_count;
+      {
+        std::lock_guard g(it_lock);
+        data = it.data;
+        advance_count = it.advance_count;
       }
-      it.advance();
+      phosg::fwrite_fmt(stderr, "\x1B[K... {} elapsed; {} opcodes; {} ops/sec; at {}\r",
+          phosg::format_duration(elapsed_time),
+          advance_count,
+          (advance_count * 1000000) / elapsed_time,
+          phosg::format_data_string(data, phosg::FormatDataStringFlags::HEX_ONLY));
+      usleep(500000);
+    }
+    for (auto& ctx : thread_contexts) {
+      ctx.th.join();
     }
   }
 
-  it.print_stats();
+  std::array<SegmentStats, 0x100> agg_segment_stats;
+  std::array<SegmentStats, 0x100> agg_segment_stats_0F;
+  for (const auto& ctx : thread_contexts) {
+    for (size_t z = 0; z < 0x100; z++) {
+      agg_segment_stats[z] += ctx.segment_stats[z];
+    }
+    for (size_t z = 0; z < 0x100; z++) {
+      agg_segment_stats_0F[z] += ctx.segment_stats_0F[z];
+    }
+  }
+
+  for (size_t z = 0; z < 0x100; z++) {
+    const auto& stats = agg_segment_stats[z];
+    if (!stats.empty()) {
+      phosg::fwrite_fmt(stderr, "[{:02X}] {:>10} opcodes, {:>10} errors, {:>10} invalid, {:>10} unknown\n",
+          z, stats.num_opcodes, stats.num_errors, stats.num_invalid, stats.num_unknown);
+    }
+  }
+  for (size_t z = 0; z < 0x100; z++) {
+    const auto& stats = agg_segment_stats_0F[z];
+    if (!stats.empty()) {
+      phosg::fwrite_fmt(stderr, "[0F{:02X}] {:>10} opcodes, {:>10} errors, {:>10} invalid, {:>10} unknown\n",
+          z, stats.num_opcodes, stats.num_errors, stats.num_invalid, stats.num_unknown);
+    }
+  }
+
   return ret;
 }
 

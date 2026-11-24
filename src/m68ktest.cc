@@ -222,6 +222,7 @@ int main(int argc, char** argv) {
   } else if (args.get<bool>("test-assemble-x86")) {
     return !ResourceDASM::X86Emulator::test_assembler(
         phosg::parse_data_string(args.get<std::string>("start-opcode", false)),
+        args.get<size_t>("threads", 0),
         args.get<bool>("stop-on-failure"),
         args.get<bool>("verbose"));
 
