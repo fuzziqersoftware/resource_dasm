@@ -12,9 +12,9 @@ std::string elf_for_classic_mac_os_application(ResourceFile& rf) {
     throw std::runtime_error("CODE 0 does not fit in space above A5");
   }
 
-  // General strategy: run the application until it performs any syscall except the few implemented below. This
-  // allows us to handle arbitrary methods of initializing the A5 world, at the cost of it possibly executing too
-  // much or too little code and producing an incorrectly-initialized application.
+  // General strategy: run the application until it performs any syscall except the few implemented below. This allows
+  // us to handle arbitrary methods of initializing the A5 world, at the cost of it possibly executing too much or too
+  // little code and producing an incorrectly-initialized application.
 
   auto mem = std::make_shared<MemoryContext>();
   static constexpr uint32_t a5 = 0x80000000;
@@ -22,8 +22,8 @@ std::string elf_for_classic_mac_os_application(ResourceFile& rf) {
   uint32_t stack_size = 0x4000 + (4 - ((code0_dec.below_a5_size + code0_dec.above_a5_size) & 3));
   uint32_t stack_end = a5 - code0_dec.below_a5_size - stack_size;
 
-  // Allocate low-memory globals (but not anything in the 00000000-000000FF range; we want null pointer dereferences
-  // to cause errors)
+  // Allocate low-memory globals (but not anything in the 00000000-000000FF range; we want null pointer dereferences to
+  // cause errors)
   mem->allocate_at(0x00000100, sizeof(LowMemoryGlobals) - 0x100);
   mem->write_u32b(0x00000904, a5); // Set CurrentA5
   mem->write_u32b(0x00000908, a5 - code0_dec.below_a5_size); // Set CurStackBase
