@@ -1726,15 +1726,9 @@ private:
       key_regions_list.emplace_back(std::move(key_region_dict));
     }
 
-    auto inst_dict = phosg::JSON::dict();
-    inst_dict.emplace("id", id);
-    inst_dict.emplace("regions", std::move(key_regions_list));
+    auto inst_dict = phosg::JSON::dict({{"id", id}, {"regions", std::move(key_regions_list)}});
     if (!inst.tremolo_data.empty()) {
-      auto tremolo_json = phosg::JSON::list();
-      for (uint16_t x : inst.tremolo_data) {
-        tremolo_json.emplace_back(x);
-      }
-      inst_dict.emplace("tremolo_data", std::move(tremolo_json));
+      inst_dict.emplace("tremolo_data", inst.tremolo_data);
     }
     if (!inst.copyright.empty()) {
       inst_dict.emplace("copyright", inst.copyright);
@@ -1799,13 +1793,13 @@ private:
           });
     }
 
-    auto base_dict = phosg::JSON::dict({{"sequence_type", "MIDI"}, {"sequence_filename", midi_filename}, {"instruments", instruments}});
+    auto base_dict = phosg::JSON::dict({
+      {"sequence_type", "MIDI"},
+      {"sequence_filename", midi_filename},
+      {"instruments", instruments},
+    });
     if (s && !s->velocity_override_map.empty()) {
-      auto velocity_override_list = phosg::JSON::list();
-      for (uint16_t override : s->velocity_override_map) {
-        velocity_override_list.emplace_back(override);
-      }
-      base_dict.emplace("velocity_override_map", std::move(velocity_override_list));
+      base_dict.emplace("velocity_override_map", s->velocity_override_map);
     }
     if (s && !s->title.empty()) {
       base_dict.emplace("title", s->title);
