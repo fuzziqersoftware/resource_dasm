@@ -605,7 +605,7 @@ SoundEnvironment load_sound_environment(const char* base_directory) {
   }
 
   {
-    static const std::vector<std::string> filenames = {"/JaiInit.aaf", "/msound.aaf"};
+    static const std::vector<std::string> filenames = {"/JaiInit.aaf", "/msound.aaf", "/PSound.aaf"};
     for (const auto& filename : filenames) {
       std::string data;
       try {
