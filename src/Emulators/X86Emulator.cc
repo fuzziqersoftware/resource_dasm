@@ -5195,19 +5195,21 @@ X86Emulator::Assembler::Argument::Argument(const std::string& input_text, bool r
 
     using NodePtr = std::unique_ptr<Expression::Node>;
     NodePtr expr = Expression::Node::parse(text.substr(1, text.size() - 2));
+    std::unique_ptr<Expression::Node> int_value_expr;
 
-    std::function<void(NodePtr&, bool)> add_node = [this, &add_node](NodePtr& node, bool negated) -> void {
+    std::function<void(NodePtr&, bool)> add_node = [this, &add_node, &int_value_expr](NodePtr& node, bool negated) -> void {
       auto [node_reg_num, node_reg_is_32bit] = reg_num_for_node(*node);
       auto [node_index_reg_num, node_index_scale, node_index_is_32bit] = index_reg_info_for_node(*node);
       if (is_const_expression(*node)) {
-        if (this->int_value_expr) {
-          throw std::logic_error("Constant node already discovered");
-        }
-        if (negated) {
-          this->int_value_expr = std::make_unique<Expression::UnaryOperatorNode>(
+        if (int_value_expr) {
+          using T = Expression::BinaryOperatorNode::Type;
+          int_value_expr = std::make_unique<Expression::BinaryOperatorNode>(
+              negated ? T::SUBTRACT : T::ADD, std::move(int_value_expr), std::move(node));
+        } else if (negated) {
+          int_value_expr = std::make_unique<Expression::UnaryOperatorNode>(
               Expression::UnaryOperatorNode::Type::NEGATIVE, std::move(node));
         } else {
-          this->int_value_expr = std::move(node);
+          int_value_expr = std::move(node);
         }
 
       } else if (node_reg_num != 0xFF) {
@@ -5258,6 +5260,7 @@ X86Emulator::Assembler::Argument::Argument(const std::string& input_text, bool r
       }
     };
     add_node(expr, false);
+    this->int_value_expr = std::move(int_value_expr);
 
     if (this->address_size == 0) {
       // TODO: Technically we could use 16-bit addressing if the disp value can be represented as a 16-bit integer, but
