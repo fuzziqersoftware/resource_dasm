@@ -16,6 +16,7 @@
 #include <unordered_map>
 #include <utility>
 
+#include "ExpressionFunctions.hh"
 #include "X86Emulator.hh"
 
 namespace ResourceDASM {
@@ -5320,7 +5321,7 @@ std::string X86Emulator::Assembler::Argument::str() const {
   } else {
     type_str = "__MISSING__";
   }
-  return std::format("Argument(type={}, operand_size={}, segment_reg_num={}, reg_num={}, index_reg_num={}, index_scale={}, int_value_expr={}, float_value={:g}, raw_data={}, has_code_delta={})",
+  return std::format("Argument(type={}, operand_size={}, segment_reg_num={}, reg_num={}, index_reg_num={}, index_scale={}, int_value_expr={}, float_value={:g}, raw_data={}, has_code_delta={}, has_assert={})",
       type_str,
       this->operand_size,
       this->segment_reg_num,
@@ -5330,7 +5331,8 @@ std::string X86Emulator::Assembler::Argument::str() const {
       this->int_value_expr ? this->int_value_expr->str() : "(missing)",
       this->float_value,
       phosg::format_data_string(this->raw_data),
-      this->has_code_delta ? "true" : "false");
+      this->has_code_delta ? "true" : "false",
+      this->has_assert ? "true" : "false");
 }
 
 bool X86Emulator::Assembler::Argument::is_reg_ref() const {
@@ -5452,15 +5454,15 @@ AssembleResult X86Emulator::Assembler::assemble(
                 phosg::parse_data_string(line.substr(equals_pos + 1)));
           }
           si.op_name.clear();
+
         } else if (si.op_name == ".address") {
-          try {
-            si.fixed_address = this->fixed_labels.at(line);
-          } catch (const std::out_of_range&) {
-            si.fixed_address = stoul(line, nullptr, 16);
-          }
+          si.args.emplace_back(line);
+          si.fixed_address = this->resolve_immediate(si.args[0], true);
           si.op_name.clear();
+
         } else if ((si.op_name == ".include") || (si.op_name == ".binary")) {
           si.args.emplace_back(line, true);
+
         } else {
           while (is_prefix_token(si.op_name)) {
             si.prefix_names.emplace_back(std::move(si.op_name));
@@ -5558,6 +5560,7 @@ AssembleResult X86Emulator::Assembler::assemble(
   size_t offset = 0;
   size_t fixed_address = this->start_address;
   size_t offset_since_fixed_address = 0;
+  this->is_first_pass = true;
   for (auto& si : this->stream) {
     si.offset = offset;
     if (si.fixed_address < 0) {
@@ -5594,6 +5597,7 @@ AssembleResult X86Emulator::Assembler::assemble(
   // Revisit any stream items that have code deltas and may need to change size based on the initial assembly. We do
   // this repeatedly until nothing changes size - this gives the smallest possible result, and cannot enter an infinite
   // loop because an opcode cannot shrink again after expending during this process.
+  this->is_first_pass = false;
   bool any_opcode_changed_size = true;
   while (any_opcode_changed_size) {
     offset = 0;
@@ -5610,7 +5614,7 @@ AssembleResult X86Emulator::Assembler::assemble(
         si.address = fixed_address;
       }
 
-      if (si.any_arg_has_code_delta()) {
+      if (si.has_code_delta()) {
         if (si.op_name.empty()) {
           throw std::logic_error("Blank or directive stream item has code delta");
         }
@@ -5642,7 +5646,29 @@ AssembleResult X86Emulator::Assembler::assemble(
     }
   }
 
-  // Evaluate assertions
+  // Evaluate inline assertions
+  this->enable_asserts = true;
+  for (const auto& si : this->stream) {
+    if (si.has_assert()) {
+      try {
+        auto fn = this->assemble_functions.at(si.op_name);
+        phosg::StringWriter w;
+        this->encode_prefixes(w, si);
+        (this->*fn)(w, si);
+        if (w.size() == 0) {
+          throw std::runtime_error("Assembler produced no output");
+        }
+        if (si.assembled_data != w.str()) {
+          throw std::runtime_error(std::format("Assembled data {} does not match pass data {}",
+              phosg::format_data_string(si.assembled_data), phosg::format_data_string(w.str())));
+        }
+      } catch (const std::exception& e) {
+        throw std::runtime_error(std::format("(line {}) (final pass) {}", si.line_num, e.what()));
+      }
+    }
+  }
+
+  // Evaluate explicit assertions
   std::vector<std::string> assert_failure_messages;
   auto env_lookup = std::bind(&X86Emulator::Assembler::expr_env_lookup, this, std::placeholders::_1, false);
   for (const auto& assertion : this->assertions) {
@@ -5876,9 +5902,18 @@ uint8_t X86Emulator::Assembler::StreamItem::require_size_mnemonic_suffix(
   }
 }
 
-bool X86Emulator::Assembler::StreamItem::any_arg_has_code_delta() const {
+bool X86Emulator::Assembler::StreamItem::has_code_delta() const {
   for (const auto& arg : this->args) {
     if (arg.has_code_delta) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool X86Emulator::Assembler::StreamItem::has_assert() const {
+  for (const auto& arg : this->args) {
+    if (arg.has_assert) {
       return true;
     }
   }
@@ -6122,7 +6157,7 @@ void X86Emulator::Assembler::encode_rm(phosg::StringWriter& w, const Argument& a
   }
 }
 
-void X86Emulator::Assembler::asm_aaa_aas_aad_aam(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_aaa_aas_aad_aam(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   if (si.op_name == "aaa") {
     w.put_u8(0x37);
@@ -6187,7 +6222,7 @@ uint8_t condition_code_for_mnemonic(std::string_view mnemonic) {
   }
 }
 
-void X86Emulator::Assembler::asm_add_or_adc_sbb_and_sub_xor_cmp(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_add_or_adc_sbb_and_sub_xor_cmp(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::MEM_OR_IREG, T::MEM_OR_IREG_OR_IMM});
 
   uint8_t subopcode = find_mnemonic(integer_math_opcode_names, si.op_name);
@@ -6240,13 +6275,13 @@ void X86Emulator::Assembler::asm_add_or_adc_sbb_and_sub_xor_cmp(phosg::StringWri
   }
 }
 
-void X86Emulator::Assembler::asm_amx_adx(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_amx_adx(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::IMMEDIATE});
   w.put_u8(si.op_name == "adx" ? 0xD5 : 0xD4);
   w.put_u8(this->resolve_immediate(si.args[0]));
 }
 
-void X86Emulator::Assembler::asm_bsf_bsr(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_bsf_bsr(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::INT_REGISTER, T::MEM_OR_IREG});
   si.require_16_or_32(w);
   this->encode_mem_overrides(w, si.args[1]);
@@ -6255,14 +6290,14 @@ void X86Emulator::Assembler::asm_bsf_bsr(phosg::StringWriter& w, StreamItem& si)
   this->encode_rm(w, si.args[1], si.args[0]);
 }
 
-void X86Emulator::Assembler::asm_bswap(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_bswap(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::INT_REGISTER});
   si.require_16_or_32(w);
   w.put_u8(0x0F);
   w.put_u8(0xC8 + si.args[0].reg_num);
 }
 
-void X86Emulator::Assembler::asm_bt_bts_btr_btc(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_bt_bts_btr_btc(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::MEM_OR_IREG, T::MEM_OR_IREG_OR_IMM});
 
   uint8_t subopcode = find_mnemonic(bit_test_opcode_names, si.op_name);
@@ -6290,7 +6325,7 @@ uint32_t X86Emulator::Assembler::compute_branch_target_from_arg0(const StreamIte
   // On first pass, we can't know the correct delta, so if the opcode has a long form, pick a far-away address to get
   // the largest opcode size. If it doesn't have a long form, pick a delta of zero so the first pass will succeed; if
   // the target is actually too far away, it will fail (as it should) on the second pass.
-  if (si.assembled_data.empty()) {
+  if (this->is_first_pass) {
     if (long_form_size == 4) {
       return si.address ^ 0x80000000;
     } else if (long_form_size == 2) {
@@ -6359,15 +6394,23 @@ int64_t X86Emulator::Assembler::resolve_immediate(const Argument& arg, bool is_l
     }
     return this->expr_env_lookup(name, is_label_def);
   };
+  auto function_call = [this, &arg](const std::string& name, const std::vector<Expression::Value>& args) -> Expression::Value {
+    // Disable asserts for the first pass, since they often depend on code deltas and can't be properly evaluated yet
+    if (!this->enable_asserts && ((name == "assert") || name.starts_with("assert_"))) {
+      arg.has_assert = true;
+      return args[0];
+    }
+    return Expression::FunctionDefinition::dispatch_call(name, args);
+  };
 
-  auto ret = arg.int_value_expr->evaluate(env_lookup);
+  auto ret = arg.int_value_expr->evaluate(env_lookup, function_call);
   if (!ret.is_int()) {
     throw std::runtime_error(std::format("Expression value ({}) is not an integer", ret.str()));
   }
   return ret.as_int();
 }
 
-void X86Emulator::Assembler::asm_call_jmp(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_call_jmp(phosg::StringWriter& w, const StreamItem& si) const {
   bool is_call = si.op_name.starts_with("call");
   bool is_16bit = (si.op_name.ends_with('w') || si.op_name.ends_with("16"));
 
@@ -6408,7 +6451,7 @@ void X86Emulator::Assembler::asm_call_jmp(phosg::StringWriter& w, StreamItem& si
   }
 }
 
-void X86Emulator::Assembler::asm_cbw_cwde(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_cbw_cwde(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   if (si.op_name == "cbw") {
     w.put_u8(0x66);
@@ -6416,7 +6459,7 @@ void X86Emulator::Assembler::asm_cbw_cwde(phosg::StringWriter& w, StreamItem& si
   w.put_u8(0x98);
 }
 
-void X86Emulator::Assembler::asm_cwd_cdq(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_cwd_cdq(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   if (si.op_name == "cwd") {
     w.put_u8(0x66);
@@ -6424,26 +6467,26 @@ void X86Emulator::Assembler::asm_cwd_cdq(phosg::StringWriter& w, StreamItem& si)
   w.put_u8(0x99);
 }
 
-void X86Emulator::Assembler::asm_clc(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_clc(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   w.put_u8(0xF8);
 }
 
-void X86Emulator::Assembler::asm_cld(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_cld(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   w.put_u8(0xFC);
 }
-void X86Emulator::Assembler::asm_cli(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_cli(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   w.put_u8(0xFA);
 }
 
-void X86Emulator::Assembler::asm_cmc(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_cmc(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   w.put_u8(0xF5);
 }
 
-void X86Emulator::Assembler::asm_cmov_mnemonics(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_cmov_mnemonics(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::INT_REGISTER, T::MEM_OR_IREG});
   uint8_t operand_size = si.resolve_operand_size(w);
   if (operand_size == 1) {
@@ -6455,7 +6498,7 @@ void X86Emulator::Assembler::asm_cmov_mnemonics(phosg::StringWriter& w, StreamIt
   this->encode_rm(w, si.args[1], si.args[0]);
 }
 
-void X86Emulator::Assembler::asm_ins_outs_movs_cmps_stos_lods_scas_mnemonics(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_ins_outs_movs_cmps_stos_lods_scas_mnemonics(phosg::StringWriter& w, const StreamItem& si) const {
   uint8_t operand_size = 0;
   si.check_arg_types({});
 
@@ -6479,7 +6522,7 @@ void X86Emulator::Assembler::asm_ins_outs_movs_cmps_stos_lods_scas_mnemonics(pho
   w.put_u8(base_opcode | ((operand_size == 1) ? 0x00 : 0x01));
 }
 
-void X86Emulator::Assembler::asm_cmpxchg(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_cmpxchg(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::MEM_OR_IREG, T::INT_REGISTER, T::INT_REGISTER});
   if (si.args[1].reg_num != 0) {
     throw std::runtime_error("Second argument must be al/ax/eax");
@@ -6491,7 +6534,7 @@ void X86Emulator::Assembler::asm_cmpxchg(phosg::StringWriter& w, StreamItem& si)
   this->encode_rm(w, si.args[0], si.args[2]);
 }
 
-void X86Emulator::Assembler::asm_cmpxchg8b(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_cmpxchg8b(phosg::StringWriter& w, const StreamItem& si) const {
   if (si.arg_types_match({T::MEMORY_REFERENCE, T::INT_REGISTER, T::INT_REGISTER})) {
     si.check_arg_operand_sizes({8, 4, 4});
     si.check_arg_fixed_registers({0xFF, 0, 2});
@@ -6505,13 +6548,13 @@ void X86Emulator::Assembler::asm_cmpxchg8b(phosg::StringWriter& w, StreamItem& s
   this->encode_rm(w, si.args[0], 1);
 }
 
-void X86Emulator::Assembler::asm_cpuid(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_cpuid(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   w.put_u8(0x0F);
   w.put_u8(0xA2);
 }
 
-void X86Emulator::Assembler::asm_crc32(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_crc32(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::INT_REGISTER, T::MEM_OR_IREG});
   si.check_arg_operand_sizes({4, 1});
   this->encode_mem_overrides(w, si.args[1]);
@@ -6522,22 +6565,22 @@ void X86Emulator::Assembler::asm_crc32(phosg::StringWriter& w, StreamItem& si) c
   this->encode_rm(w, si.args[1], si.args[0]);
 }
 
-void X86Emulator::Assembler::asm_cs(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_cs(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   w.put_u8(0x2E);
 }
 
-void X86Emulator::Assembler::asm_daa(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_daa(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   w.put_u8(0x27);
 }
 
-void X86Emulator::Assembler::asm_das(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_das(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   w.put_u8(0x2F);
 }
 
-void X86Emulator::Assembler::asm_inc_dec(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_inc_dec(phosg::StringWriter& w, const StreamItem& si) const {
   bool is_dec = (si.op_name == "dec");
   si.check_arg_types({T::MEM_OR_IREG});
   uint8_t operand_size = si.resolve_operand_size(w);
@@ -6550,7 +6593,7 @@ void X86Emulator::Assembler::asm_inc_dec(phosg::StringWriter& w, StreamItem& si)
   }
 }
 
-void X86Emulator::Assembler::asm_div_idiv(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_div_idiv(phosg::StringWriter& w, const StreamItem& si) const {
   bool is_idiv = (si.op_name == "idiv");
 
   uint8_t operand_size;
@@ -6572,12 +6615,12 @@ void X86Emulator::Assembler::asm_div_idiv(phosg::StringWriter& w, StreamItem& si
   this->encode_rm(w, si.args[si.args.size() - 1], is_idiv ? 7 : 6);
 }
 
-void X86Emulator::Assembler::asm_ds(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_ds(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_fixed_registers({});
   w.put_u8(0x3E);
 }
 
-void X86Emulator::Assembler::asm_enter(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_enter(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::IMMEDIATE, T::IMMEDIATE});
   if (si.op_name == "enterw") {
     w.put_u8(0x66);
@@ -6587,27 +6630,27 @@ void X86Emulator::Assembler::asm_enter(phosg::StringWriter& w, StreamItem& si) c
   w.put_u8(this->resolve_immediate(si.args[1]));
 }
 
-void X86Emulator::Assembler::asm_es(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_es(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_fixed_registers({});
   w.put_u8(0x26);
 }
 
-void X86Emulator::Assembler::asm_fs(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fs(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_fixed_registers({});
   w.put_u8(0x64);
 }
 
-void X86Emulator::Assembler::asm_gs(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_gs(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_fixed_registers({});
   w.put_u8(0x65);
 }
 
-void X86Emulator::Assembler::asm_hlt(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_hlt(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_fixed_registers({});
   w.put_u8(0xF4);
 }
 
-void X86Emulator::Assembler::asm_imul_mul(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_imul_mul(phosg::StringWriter& w, const StreamItem& si) const {
   bool is_imul = (si.op_name == "imul");
   if (is_imul) {
     if (si.arg_types_match({T::INT_REGISTER, T::MEM_OR_IREG})) {
@@ -6658,7 +6701,7 @@ void X86Emulator::Assembler::asm_imul_mul(phosg::StringWriter& w, StreamItem& si
   this->encode_rm(w, si.args[si.args.size() - 1], is_imul ? 5 : 4);
 }
 
-void X86Emulator::Assembler::asm_in_out(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_in_out(phosg::StringWriter& w, const StreamItem& si) const {
   static constexpr int64_t unspecified_port = -0x8000000000000000LL;
 
   bool is_out = (si.op_name == "out");
@@ -6696,7 +6739,7 @@ void X86Emulator::Assembler::asm_in_out(phosg::StringWriter& w, StreamItem& si) 
   }
 }
 
-void X86Emulator::Assembler::asm_int(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_int(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::IMMEDIATE});
   uint64_t value = this->resolve_immediate(si.args[0]);
   if (value == 3) {
@@ -6707,17 +6750,17 @@ void X86Emulator::Assembler::asm_int(phosg::StringWriter& w, StreamItem& si) con
   }
 }
 
-void X86Emulator::Assembler::asm_into(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_into(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   w.put_u8(0xCE);
 }
 
-void X86Emulator::Assembler::asm_iret(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_iret(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   w.put_u8(0xCF);
 }
 
-void X86Emulator::Assembler::asm_j_mnemonics(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_j_mnemonics(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::IMMEDIATE});
 
   bool is_16bit = false;
@@ -6755,7 +6798,7 @@ void X86Emulator::Assembler::asm_j_mnemonics(phosg::StringWriter& w, StreamItem&
   }
 }
 
-void X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::IMMEDIATE});
 
   std::string_view base_op_name = si.op_name;
@@ -6804,12 +6847,12 @@ void X86Emulator::Assembler::asm_jcxz_jecxz_loop_mnemonics(phosg::StringWriter& 
   w.put_u8(delta);
 }
 
-void X86Emulator::Assembler::asm_lahf_sahf(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_lahf_sahf(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   w.put_u8(si.op_name == "sahf" ? 0x9E : 0x9F);
 }
 
-void X86Emulator::Assembler::asm_lea(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_lea(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::INT_REGISTER, T::MEMORY_REFERENCE});
   if (si.args[1].is_reg_ref()) {
     throw std::runtime_error("Cannot take the address of a register");
@@ -6822,7 +6865,7 @@ void X86Emulator::Assembler::asm_lea(phosg::StringWriter& w, StreamItem& si) con
   this->encode_rm(w, si.args[1], si.args[0]);
 }
 
-void X86Emulator::Assembler::asm_leave(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_leave(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   if (si.op_name == "leavew") {
     w.put_u8(0x66);
@@ -6830,7 +6873,7 @@ void X86Emulator::Assembler::asm_leave(phosg::StringWriter& w, StreamItem& si) c
   w.put_u8(0xC9);
 }
 
-void X86Emulator::Assembler::asm_mov(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_mov(phosg::StringWriter& w, const StreamItem& si) const {
   uint8_t operand_size = si.resolve_operand_size(w);
   if (si.arg_types_match({T::INT_REGISTER, T::IMMEDIATE})) {
     // B0+r   mov r8, imm8
@@ -6881,7 +6924,7 @@ void X86Emulator::Assembler::asm_mov(phosg::StringWriter& w, StreamItem& si) con
   // TODO: mov segment regs, debug regs, control regs
 }
 
-void X86Emulator::Assembler::asm_movbe(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_movbe(phosg::StringWriter& w, const StreamItem& si) const {
   bool dest_is_mem;
   if (si.arg_types_match({T::MEMORY_REFERENCE, T::INT_REGISTER})) {
     dest_is_mem = true;
@@ -6904,7 +6947,7 @@ void X86Emulator::Assembler::asm_movbe(phosg::StringWriter& w, StreamItem& si) c
   this->encode_rm(w, mem_arg, reg_arg);
 }
 
-void X86Emulator::Assembler::asm_movsx_movzx(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_movsx_movzx(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::INT_REGISTER, T::MEM_OR_IREG});
 
   if ((si.args[0].operand_size == 0) || (si.args[1].operand_size == 0)) {
@@ -6926,7 +6969,7 @@ void X86Emulator::Assembler::asm_movsx_movzx(phosg::StringWriter& w, StreamItem&
   this->encode_rm(w, si.args[1], si.args[0]);
 }
 
-void X86Emulator::Assembler::asm_movups_movss_movupd_movsd(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_movups_movss_movupd_movsd(phosg::StringWriter& w, const StreamItem& si) const {
   // There is an unfortunate name collision between the XMM opcode movsd and the string opcode movsd; at least we can
   // tell them apart by how many arguments they take
   if (si.args.empty() && (si.op_name == "movsd")) {
@@ -6969,7 +7012,7 @@ void X86Emulator::Assembler::asm_movups_movss_movupd_movsd(phosg::StringWriter& 
   this->encode_rm(w, mem_arg, reg_arg);
 }
 
-void X86Emulator::Assembler::asm_movd(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_movd(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::MEM_OR_IREG, T::XMM_REGISTER});
   if (si.args[0].operand_size != 0 && si.args[0].operand_size != 4) {
     throw std::runtime_error("Invalid operand size for movd opcode");
@@ -6981,7 +7024,7 @@ void X86Emulator::Assembler::asm_movd(phosg::StringWriter& w, StreamItem& si) co
   this->encode_rm(w, si.args[0], si.args[1]);
 }
 
-void X86Emulator::Assembler::asm_movq(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_movq(phosg::StringWriter& w, const StreamItem& si) const {
   bool dest_is_mem;
   if (si.arg_types_match({T::MEM_OR_XMMREG, T::XMM_REGISTER})) {
     dest_is_mem = true;
@@ -7009,7 +7052,7 @@ void X86Emulator::Assembler::asm_movq(phosg::StringWriter& w, StreamItem& si) co
   this->encode_rm(w, mem_arg, reg_arg);
 }
 
-void X86Emulator::Assembler::asm_movdqa_movdqu(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_movdqa_movdqu(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::MEM_OR_XMMREG, T::XMM_REGISTER});
   if (si.args[0].operand_size != 0 && si.args[0].operand_size != 16) {
     throw std::runtime_error(std::format("Invalid operand size {} for movdqa/movdqu opcode", si.args[0].operand_size));
@@ -7021,7 +7064,7 @@ void X86Emulator::Assembler::asm_movdqa_movdqu(phosg::StringWriter& w, StreamIte
   this->encode_rm(w, si.args[0], si.args[1]);
 }
 
-void X86Emulator::Assembler::asm_neg_not(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_neg_not(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::MEM_OR_IREG});
   uint8_t operand_size = si.resolve_operand_size(w);
   this->encode_mem_overrides(w, si.args[0]);
@@ -7029,7 +7072,7 @@ void X86Emulator::Assembler::asm_neg_not(phosg::StringWriter& w, StreamItem& si)
   this->encode_rm(w, si.args[0], (si.op_name == "not" ? 2 : 3));
 }
 
-void X86Emulator::Assembler::asm_nop(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_nop(phosg::StringWriter& w, const StreamItem& si) const {
   if (si.args.size() == 1) {
     si.check_arg_types({T::MEM_OR_IREG});
     this->encode_mem_overrides(w, si.args[0]);
@@ -7042,7 +7085,7 @@ void X86Emulator::Assembler::asm_nop(phosg::StringWriter& w, StreamItem& si) con
   }
 }
 
-void X86Emulator::Assembler::asm_prefetches(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_prefetches(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::MEMORY_REFERENCE});
   uint8_t op_type = 0;
   if (si.op_name == "prefetcht0") {
@@ -7058,7 +7101,7 @@ void X86Emulator::Assembler::asm_prefetches(phosg::StringWriter& w, StreamItem& 
   this->encode_rm(w, si.args[0], op_type);
 }
 
-void X86Emulator::Assembler::asm_pop_push(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_pop_push(phosg::StringWriter& w, const StreamItem& si) const {
   bool is_push = si.op_name.starts_with("push");
   bool is_16bit = si.op_name.ends_with('w') || si.op_name.ends_with("16");
 
@@ -7082,7 +7125,7 @@ void X86Emulator::Assembler::asm_pop_push(phosg::StringWriter& w, StreamItem& si
       w.put_u8(0x66);
       w.put_u8(0x68);
       this->encode_imm(w, value, 2);
-    } else if (phosg::sign_extend<uint32_t, uint8_t>(value) == value) {
+    } else if (phosg::sign_extend<uint32_t, uint8_t>(value) == static_cast<uint32_t>(value)) {
       w.put_u8(0x6A);
       this->encode_imm(w, value, 1);
     } else {
@@ -7137,7 +7180,7 @@ void X86Emulator::Assembler::asm_pop_push(phosg::StringWriter& w, StreamItem& si
   }
 }
 
-void X86Emulator::Assembler::asm_popaw_popad(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_popaw_popad(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   if ((si.op_name == "popaw") || (si.op_name == "popa16")) {
     w.put_u8(0x66);
@@ -7145,7 +7188,7 @@ void X86Emulator::Assembler::asm_popaw_popad(phosg::StringWriter& w, StreamItem&
   w.put_u8(0x61);
 }
 
-void X86Emulator::Assembler::asm_popcnt(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_popcnt(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::INT_REGISTER, T::MEMORY_REFERENCE});
   si.require_16_or_32(w);
   this->encode_mem_overrides(w, si.args[1]);
@@ -7155,7 +7198,7 @@ void X86Emulator::Assembler::asm_popcnt(phosg::StringWriter& w, StreamItem& si) 
   this->encode_rm(w, si.args[1], si.args[0]);
 }
 
-void X86Emulator::Assembler::asm_popfw_popfd(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_popfw_popfd(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   if ((si.op_name == "popfw") || (si.op_name == "popf16")) {
     w.put_u8(0x66);
@@ -7163,7 +7206,7 @@ void X86Emulator::Assembler::asm_popfw_popfd(phosg::StringWriter& w, StreamItem&
   w.put_u8(0x9D);
 }
 
-void X86Emulator::Assembler::asm_pushaw_pushad(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_pushaw_pushad(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   if ((si.op_name == "pushaw") || (si.op_name == "pusha16")) {
     w.put_u8(0x66);
@@ -7171,7 +7214,7 @@ void X86Emulator::Assembler::asm_pushaw_pushad(phosg::StringWriter& w, StreamIte
   w.put_u8(0x60);
 }
 
-void X86Emulator::Assembler::asm_pushfw_pushfd(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_pushfw_pushfd(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   if ((si.op_name == "pushfw") || (si.op_name == "pushf16")) {
     w.put_u8(0x66);
@@ -7179,7 +7222,7 @@ void X86Emulator::Assembler::asm_pushfw_pushfd(phosg::StringWriter& w, StreamIte
   w.put_u8(0x9C);
 }
 
-void X86Emulator::Assembler::asm_rol_ror_rcl_rcr_shl_sal_shr_sar(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_rol_ror_rcl_rcr_shl_sal_shr_sar(phosg::StringWriter& w, const StreamItem& si) const {
   uint8_t subopcode = find_mnemonic(bit_shift_opcode_names, si.op_name);
 
   uint8_t operand_size = si.resolve_operand_size(w, 1);
@@ -7201,13 +7244,13 @@ void X86Emulator::Assembler::asm_rol_ror_rcl_rcr_shl_sal_shr_sar(phosg::StringWr
   }
 }
 
-void X86Emulator::Assembler::asm_rdtsc(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_rdtsc(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   w.put_u8(0x0F);
   w.put_u8(0x31);
 }
 
-void X86Emulator::Assembler::asm_ret(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_ret(phosg::StringWriter& w, const StreamItem& si) const {
   bool is_f = si.op_name.starts_with("retf");
   if (si.op_name.ends_with('w') || si.op_name.ends_with("16")) {
     w.put_u8(0x66);
@@ -7221,12 +7264,12 @@ void X86Emulator::Assembler::asm_ret(phosg::StringWriter& w, StreamItem& si) con
   }
 }
 
-void X86Emulator::Assembler::asm_salc_setalc(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_salc_setalc(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   w.put_u8(0xD6);
 }
 
-void X86Emulator::Assembler::asm_set_mnemonics(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_set_mnemonics(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::MEM_OR_IREG});
   if (si.args[0].operand_size > 1) {
     throw std::runtime_error("Invalid operand size for setcc");
@@ -7237,7 +7280,7 @@ void X86Emulator::Assembler::asm_set_mnemonics(phosg::StringWriter& w, StreamIte
   this->encode_rm(w, si.args[0], 0);
 }
 
-void X86Emulator::Assembler::asm_shld_shrd(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_shld_shrd(phosg::StringWriter& w, const StreamItem& si) const {
   uint8_t base_opcode = (si.op_name == "shrd") ? 0xAC : 0xA4;
   si.require_16_or_32(w, 2);
   this->encode_mem_overrides(w, si.args[0]);
@@ -7256,27 +7299,27 @@ void X86Emulator::Assembler::asm_shld_shrd(phosg::StringWriter& w, StreamItem& s
   }
 }
 
-void X86Emulator::Assembler::asm_ss(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_ss(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_fixed_registers({});
   w.put_u8(0x36);
 }
 
-void X86Emulator::Assembler::asm_stc(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_stc(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   w.put_u8(0xF9);
 }
 
-void X86Emulator::Assembler::asm_std(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_std(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   w.put_u8(0xFD);
 }
 
-void X86Emulator::Assembler::asm_sti(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_sti(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   w.put_u8(0xFB);
 }
 
-void X86Emulator::Assembler::asm_test(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_test(phosg::StringWriter& w, const StreamItem& si) const {
   uint8_t operand_size = si.resolve_operand_size(w);
   if (si.arg_types_match({T::MEM_OR_IREG, T::INT_REGISTER})) {
     // 84    test r/m8, r8
@@ -7304,7 +7347,7 @@ void X86Emulator::Assembler::asm_test(phosg::StringWriter& w, StreamItem& si) co
   }
 }
 
-void X86Emulator::Assembler::asm_xadd(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_xadd(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::MEM_OR_IREG, T::INT_REGISTER});
   uint8_t operand_size = si.resolve_operand_size(w);
   this->encode_mem_overrides(w, si.args[0]);
@@ -7313,7 +7356,7 @@ void X86Emulator::Assembler::asm_xadd(phosg::StringWriter& w, StreamItem& si) co
   this->encode_rm(w, si.args[0], si.args[1]);
 }
 
-void X86Emulator::Assembler::asm_xchg(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_xchg(phosg::StringWriter& w, const StreamItem& si) const {
   uint8_t operand_size = si.resolve_operand_size(w);
 
   bool dest_is_mem;
@@ -7340,7 +7383,7 @@ void X86Emulator::Assembler::asm_xchg(phosg::StringWriter& w, StreamItem& si) co
   }
 }
 
-void X86Emulator::Assembler::asm_fxsave_fxrstor(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fxsave_fxrstor(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::MEMORY_REFERENCE});
   this->encode_mem_overrides(w, si.args[0]);
   w.put_u8(0x0F);
@@ -7348,7 +7391,7 @@ void X86Emulator::Assembler::asm_fxsave_fxrstor(phosg::StringWriter& w, StreamIt
   this->encode_rm(w, si.args[0], (si.op_name == "fxrstor") ? 1 : 0);
 }
 
-void X86Emulator::Assembler::asm_fsave_fnsave_frstor(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fsave_fnsave_frstor(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::MEMORY_REFERENCE});
   this->encode_mem_overrides(w, si.args[0]);
   if (si.op_name == "fsave") {
@@ -7358,7 +7401,7 @@ void X86Emulator::Assembler::asm_fsave_fnsave_frstor(phosg::StringWriter& w, Str
   this->encode_rm(w, si.args[0], (si.op_name == "frstor") ? 4 : 6);
 }
 
-void X86Emulator::Assembler::asm_fstenv_fnstenv_fldenv(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fstenv_fnstenv_fldenv(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::MEMORY_REFERENCE});
   this->encode_mem_overrides(w, si.args[0]);
   if (si.op_name == "fstenv") {
@@ -7368,7 +7411,7 @@ void X86Emulator::Assembler::asm_fstenv_fnstenv_fldenv(phosg::StringWriter& w, S
   this->encode_rm(w, si.args[0], (si.op_name == "fldenv") ? 4 : 6);
 }
 
-void X86Emulator::Assembler::asm_fstcw_fnstcw_fldcw(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fstcw_fnstcw_fldcw(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::MEMORY_REFERENCE});
   this->encode_mem_overrides(w, si.args[0]);
   if (si.op_name == "fstcw") {
@@ -7378,7 +7421,7 @@ void X86Emulator::Assembler::asm_fstcw_fnstcw_fldcw(phosg::StringWriter& w, Stre
   this->encode_rm(w, si.args[0], (si.op_name == "fldcw") ? 5 : 7);
 }
 
-void X86Emulator::Assembler::asm_fstsw_fnstsw(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fstsw_fnstsw(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::MEM_OR_IREG});
   if ((si.args[0].type == T::INT_REGISTER) && (si.args[0].reg_num != 0 || si.args[0].operand_size != 2)) {
     throw std::runtime_error("Floating status word may only be stored to ax or memory");
@@ -7396,12 +7439,12 @@ void X86Emulator::Assembler::asm_fstsw_fnstsw(phosg::StringWriter& w, StreamItem
   }
 }
 
-void X86Emulator::Assembler::asm_fwait(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fwait(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   w.put_u8(0x9B);
 }
 
-void X86Emulator::Assembler::asm_fclex_fnclex(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fclex_fnclex(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   if (si.op_name == "fclex") {
     w.put_u8(0x9B);
@@ -7410,7 +7453,7 @@ void X86Emulator::Assembler::asm_fclex_fnclex(phosg::StringWriter& w, StreamItem
   w.put_u8(0xE2);
 }
 
-void X86Emulator::Assembler::asm_finit_fninit(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_finit_fninit(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   if (si.op_name == "finit") {
     w.put_u8(0x9B);
@@ -7419,7 +7462,7 @@ void X86Emulator::Assembler::asm_finit_fninit(phosg::StringWriter& w, StreamItem
   w.put_u8(0xE3);
 }
 
-void X86Emulator::Assembler::asm_fadd(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fadd(phosg::StringWriter& w, const StreamItem& si) const {
   if (si.arg_types_match({T::FLOAT_REGISTER, T::MEMORY_REFERENCE})) {
     if (si.args[0].reg_num != 0) {
       throw std::runtime_error("The memory form of fadd can only write to st0");
@@ -7453,7 +7496,7 @@ void X86Emulator::Assembler::asm_fadd(phosg::StringWriter& w, StreamItem& si) co
   }
 }
 
-void X86Emulator::Assembler::asm_faddp(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_faddp(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::FLOAT_REGISTER});
   si.check_arg_is_st(1, 0);
   this->encode_mem_overrides(w, si.args[0]);
@@ -7461,7 +7504,7 @@ void X86Emulator::Assembler::asm_faddp(phosg::StringWriter& w, StreamItem& si) c
   this->encode_rm(w, si.args[0], 0);
 }
 
-void X86Emulator::Assembler::asm_fmul(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fmul(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::MEM_OR_FREG});
   if (si.args[0].reg_num != 0) {
     si.check_arg_is_st(1, 0);
@@ -7481,7 +7524,7 @@ void X86Emulator::Assembler::asm_fmul(phosg::StringWriter& w, StreamItem& si) co
   }
 }
 
-void X86Emulator::Assembler::asm_fmulp(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fmulp(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::FLOAT_REGISTER});
   si.check_arg_is_st(1, 0);
   this->encode_mem_overrides(w, si.args[0]);
@@ -7489,7 +7532,7 @@ void X86Emulator::Assembler::asm_fmulp(phosg::StringWriter& w, StreamItem& si) c
   this->encode_rm(w, si.args[0], 1);
 }
 
-void X86Emulator::Assembler::asm_fcom_fcomp(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fcom_fcomp(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::MEM_OR_FREG});
   si.check_arg_is_st(0, 0);
   uint8_t operand_size = si.require_arg_32_or_64(1);
@@ -7502,7 +7545,7 @@ void X86Emulator::Assembler::asm_fcom_fcomp(phosg::StringWriter& w, StreamItem& 
   this->encode_rm(w, si.args[1], (si.op_name == "fcomp") ? 3 : 2);
 }
 
-void X86Emulator::Assembler::asm_fcomi_fcomip(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fcomi_fcomip(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
   this->encode_mem_overrides(w, si.args[1]);
@@ -7510,7 +7553,7 @@ void X86Emulator::Assembler::asm_fcomi_fcomip(phosg::StringWriter& w, StreamItem
   this->encode_rm(w, si.args[1], 6);
 }
 
-void X86Emulator::Assembler::asm_fcompp(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fcompp(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
   if (si.args[1].reg_num != 1) {
@@ -7520,7 +7563,7 @@ void X86Emulator::Assembler::asm_fcompp(phosg::StringWriter& w, StreamItem& si) 
   w.put_u8(0xD9);
 }
 
-void X86Emulator::Assembler::asm_fsub_fsubr(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fsub_fsubr(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::MEM_OR_FREG});
   bool is_r = (si.op_name == "fsubr");
   if (si.args[0].reg_num != 0) {
@@ -7542,7 +7585,7 @@ void X86Emulator::Assembler::asm_fsub_fsubr(phosg::StringWriter& w, StreamItem& 
   }
 }
 
-void X86Emulator::Assembler::asm_fsubp_fsubrp(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fsubp_fsubrp(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::FLOAT_REGISTER});
   si.check_arg_is_st(1, 0);
   this->encode_mem_overrides(w, si.args[0]);
@@ -7551,7 +7594,7 @@ void X86Emulator::Assembler::asm_fsubp_fsubrp(phosg::StringWriter& w, StreamItem
   this->encode_rm(w, si.args[0], is_r ? 4 : 5);
 }
 
-void X86Emulator::Assembler::asm_fdiv_fdivr(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fdiv_fdivr(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::MEM_OR_FREG});
   bool is_r = (si.op_name == "fdivr");
   if (si.args[0].reg_num != 0) {
@@ -7573,7 +7616,7 @@ void X86Emulator::Assembler::asm_fdiv_fdivr(phosg::StringWriter& w, StreamItem& 
   }
 }
 
-void X86Emulator::Assembler::asm_fdivp_fdivrp(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fdivp_fdivrp(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::FLOAT_REGISTER});
   si.check_arg_is_st(1, 0);
   this->encode_mem_overrides(w, si.args[0]);
@@ -7582,7 +7625,7 @@ void X86Emulator::Assembler::asm_fdivp_fdivrp(phosg::StringWriter& w, StreamItem
   this->encode_rm(w, si.args[0], is_r ? 6 : 7);
 }
 
-void X86Emulator::Assembler::asm_fld(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fld(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::MEM_OR_FREG});
   si.check_arg_is_st(0, 0);
   this->encode_mem_overrides(w, si.args[1]);
@@ -7600,70 +7643,70 @@ void X86Emulator::Assembler::asm_fld(phosg::StringWriter& w, StreamItem& si) con
   }
 }
 
-void X86Emulator::Assembler::asm_fld1(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fld1(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
   w.put_u8(0xD9);
   w.put_u8(0xE8);
 }
 
-void X86Emulator::Assembler::asm_fldl2t(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fldl2t(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
   w.put_u8(0xD9);
   w.put_u8(0xE9);
 }
 
-void X86Emulator::Assembler::asm_fldl2e(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fldl2e(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
   w.put_u8(0xD9);
   w.put_u8(0xEA);
 }
 
-void X86Emulator::Assembler::asm_fldpi(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fldpi(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
   w.put_u8(0xD9);
   w.put_u8(0xEB);
 }
 
-void X86Emulator::Assembler::asm_fldlg2(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fldlg2(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
   w.put_u8(0xD9);
   w.put_u8(0xEC);
 }
 
-void X86Emulator::Assembler::asm_fldln2(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fldln2(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
   w.put_u8(0xD9);
   w.put_u8(0xED);
 }
 
-void X86Emulator::Assembler::asm_fldz(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fldz(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
   w.put_u8(0xD9);
   w.put_u8(0xEE);
 }
 
-void X86Emulator::Assembler::asm_fxch(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fxch(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
   w.put_u8(0xD9);
   this->encode_rm(w, si.args[1], 1);
 }
 
-void X86Emulator::Assembler::asm_fxch7(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fxch7(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
   w.put_u8(0xDF);
   this->encode_rm(w, si.args[1], 1);
 }
 
-void X86Emulator::Assembler::asm_fst_fstp(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fst_fstp(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::MEM_OR_FREG, T::FLOAT_REGISTER});
   si.check_arg_is_st(1, 0);
   bool is_p = (si.op_name == "fstp");
@@ -7691,48 +7734,48 @@ void X86Emulator::Assembler::asm_fst_fstp(phosg::StringWriter& w, StreamItem& si
   }
 }
 
-void X86Emulator::Assembler::asm_fnop(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fnop(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   w.put_u8(0xD9);
   w.put_u8(0xD0);
 }
 
-void X86Emulator::Assembler::asm_fchs(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fchs(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
   w.put_u8(0xD9);
   w.put_u8(0xE0);
 }
 
-void X86Emulator::Assembler::asm_fabs(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fabs(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
   w.put_u8(0xD9);
   w.put_u8(0xE1);
 }
 
-void X86Emulator::Assembler::asm_ftst(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_ftst(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
   w.put_u8(0xD9);
   w.put_u8(0xE4);
 }
 
-void X86Emulator::Assembler::asm_fxam(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fxam(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
   w.put_u8(0xD9);
   w.put_u8(0xE5);
 }
 
-void X86Emulator::Assembler::asm_f2xm1(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_f2xm1(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
   w.put_u8(0xD9);
   w.put_u8(0xF0);
 }
 
-void X86Emulator::Assembler::asm_fyl2x(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fyl2x(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 1);
   si.check_arg_is_st(1, 0);
@@ -7740,14 +7783,14 @@ void X86Emulator::Assembler::asm_fyl2x(phosg::StringWriter& w, StreamItem& si) c
   w.put_u8(0xF1);
 }
 
-void X86Emulator::Assembler::asm_fptan(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fptan(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
   w.put_u8(0xD9);
   w.put_u8(0xF2);
 }
 
-void X86Emulator::Assembler::asm_fpatan(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fpatan(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 1);
   si.check_arg_is_st(1, 0);
@@ -7755,14 +7798,14 @@ void X86Emulator::Assembler::asm_fpatan(phosg::StringWriter& w, StreamItem& si) 
   w.put_u8(0xF3);
 }
 
-void X86Emulator::Assembler::asm_fxtract(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fxtract(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
   w.put_u8(0xD9);
   w.put_u8(0xF4);
 }
 
-void X86Emulator::Assembler::asm_fprem1(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fprem1(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
   si.check_arg_is_st(1, 1);
@@ -7770,19 +7813,19 @@ void X86Emulator::Assembler::asm_fprem1(phosg::StringWriter& w, StreamItem& si) 
   w.put_u8(0xF5);
 }
 
-void X86Emulator::Assembler::asm_fdecstp(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fdecstp(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   w.put_u8(0xD9);
   w.put_u8(0xF6);
 }
 
-void X86Emulator::Assembler::asm_fincstp(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fincstp(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   w.put_u8(0xD9);
   w.put_u8(0xF7);
 }
 
-void X86Emulator::Assembler::asm_fprem(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fprem(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
   si.check_arg_is_st(1, 1);
@@ -7790,7 +7833,7 @@ void X86Emulator::Assembler::asm_fprem(phosg::StringWriter& w, StreamItem& si) c
   w.put_u8(0xF8);
 }
 
-void X86Emulator::Assembler::asm_fyl2xp1(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fyl2xp1(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 1);
   si.check_arg_is_st(1, 0);
@@ -7798,28 +7841,28 @@ void X86Emulator::Assembler::asm_fyl2xp1(phosg::StringWriter& w, StreamItem& si)
   w.put_u8(0xF9);
 }
 
-void X86Emulator::Assembler::asm_fsqrt(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fsqrt(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
   w.put_u8(0xD9);
   w.put_u8(0xFA);
 }
 
-void X86Emulator::Assembler::asm_fsincos(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fsincos(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
   w.put_u8(0xD9);
   w.put_u8(0xFB);
 }
 
-void X86Emulator::Assembler::asm_frndint(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_frndint(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
   w.put_u8(0xD9);
   w.put_u8(0xFC);
 }
 
-void X86Emulator::Assembler::asm_fscale(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fscale(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
   si.check_arg_is_st(1, 1);
@@ -7827,21 +7870,21 @@ void X86Emulator::Assembler::asm_fscale(phosg::StringWriter& w, StreamItem& si) 
   w.put_u8(0xFD);
 }
 
-void X86Emulator::Assembler::asm_fsin(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fsin(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
   w.put_u8(0xD9);
   w.put_u8(0xFE);
 }
 
-void X86Emulator::Assembler::asm_fcos(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fcos(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
   w.put_u8(0xD9);
   w.put_u8(0xFF);
 }
 
-void X86Emulator::Assembler::asm_fcmov_mnemonics(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fcmov_mnemonics(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
   bool is_n = si.op_name.starts_with("fcmovn");
@@ -7858,7 +7901,7 @@ void X86Emulator::Assembler::asm_fcmov_mnemonics(phosg::StringWriter& w, StreamI
   this->encode_rm(w, si.args[1], type);
 }
 
-void X86Emulator::Assembler::asm_fiadd_fimul_ficom_ficomp_fisub_fisubr_fidiv_fidivr(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fiadd_fimul_ficom_ficomp_fisub_fisubr_fidiv_fidivr(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::MEMORY_REFERENCE});
   si.check_arg_is_st(0, 0);
   uint8_t operand_size = si.require_arg_16_or_32(1);
@@ -7884,7 +7927,7 @@ void X86Emulator::Assembler::asm_fiadd_fimul_ficom_ficomp_fisub_fisubr_fidiv_fid
   this->encode_rm(w, si.args[1], type);
 }
 
-void X86Emulator::Assembler::asm_fucompp(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fucompp(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
   si.check_arg_is_st(1, 1);
@@ -7892,7 +7935,7 @@ void X86Emulator::Assembler::asm_fucompp(phosg::StringWriter& w, StreamItem& si)
   w.put_u8(0xE9);
 }
 
-void X86Emulator::Assembler::asm_fild(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fild(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::MEMORY_REFERENCE});
   si.check_arg_is_st(0, 0);
   uint8_t operand_size = si.require_arg_16_or_32_or_64(1);
@@ -7911,7 +7954,7 @@ void X86Emulator::Assembler::asm_fild(phosg::StringWriter& w, StreamItem& si) co
   }
 }
 
-void X86Emulator::Assembler::asm_fist_fistp_fisttp(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fist_fistp_fisttp(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::MEMORY_REFERENCE, T::FLOAT_REGISTER});
   si.check_arg_is_st(1, 0);
 
@@ -7957,38 +8000,38 @@ void X86Emulator::Assembler::asm_fist_fistp_fisttp(phosg::StringWriter& w, Strea
   }
 }
 
-void X86Emulator::Assembler::asm_fneni(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fneni(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   w.put_u8(0xDB);
   w.put_u8(0xE0);
 }
 
-void X86Emulator::Assembler::asm_fndisi(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fndisi(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   w.put_u8(0xDB);
   w.put_u8(0xE1);
 }
 
-void X86Emulator::Assembler::asm_fnsetpm(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fnsetpm(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   w.put_u8(0xDB);
   w.put_u8(0xE4);
 }
 
-void X86Emulator::Assembler::asm_frstpm(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_frstpm(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({});
   w.put_u8(0xDB);
   w.put_u8(0xE5);
 }
 
-void X86Emulator::Assembler::asm_ffree_ffreep(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_ffree_ffreep(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER});
   this->encode_mem_overrides(w, si.args[0]);
   w.put_u8(si.op_name.ends_with("p") ? 0xDF : 0xDD);
   this->encode_rm(w, si.args[0], 0);
 }
 
-void X86Emulator::Assembler::asm_fucom_fucomi_fucomp_fucomip(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fucom_fucomi_fucomp_fucomip(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::FLOAT_REGISTER});
   si.check_arg_is_st(0, 0);
   this->encode_mem_overrides(w, si.args[0]);
@@ -7998,7 +8041,7 @@ void X86Emulator::Assembler::asm_fucom_fucomi_fucomp_fucomip(phosg::StringWriter
   this->encode_rm(w, si.args[1], (is_i || is_p) ? 5 : 4);
 }
 
-void X86Emulator::Assembler::asm_fbld(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fbld(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::FLOAT_REGISTER, T::MEMORY_REFERENCE});
   si.check_arg_is_st(0, 0);
   if ((si.args[1].operand_size != 0) && (si.args[1].operand_size != 10)) {
@@ -8009,7 +8052,7 @@ void X86Emulator::Assembler::asm_fbld(phosg::StringWriter& w, StreamItem& si) co
   this->encode_rm(w, si.args[1], 4);
 }
 
-void X86Emulator::Assembler::asm_fbstp(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_fbstp(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::MEMORY_REFERENCE, T::FLOAT_REGISTER});
   si.check_arg_is_st(1, 0);
   if ((si.args[0].operand_size != 0) && (si.args[0].operand_size != 10)) {
@@ -8020,22 +8063,22 @@ void X86Emulator::Assembler::asm_fbstp(phosg::StringWriter& w, StreamItem& si) c
   this->encode_rm(w, si.args[0], 6);
 }
 
-void X86Emulator::Assembler::asm_dir_byte(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_dir_byte(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::IMMEDIATE});
   w.put_u8(this->resolve_immediate(si.args[0]));
 }
 
-void X86Emulator::Assembler::asm_dir_data(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_dir_data(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::IMMEDIATE});
   w.put_u32l(this->resolve_immediate(si.args[0]));
 }
 
-void X86Emulator::Assembler::asm_dir_zero(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_dir_zero(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::IMMEDIATE});
   w.extend_by(this->resolve_immediate(si.args[0]));
 }
 
-void X86Emulator::Assembler::asm_dir_binary(phosg::StringWriter& w, StreamItem& si) const {
+void X86Emulator::Assembler::asm_dir_binary(phosg::StringWriter& w, const StreamItem& si) const {
   si.check_arg_types({T::RAW});
   w.write(phosg::parse_data_string(si.args[0].raw_data));
 }

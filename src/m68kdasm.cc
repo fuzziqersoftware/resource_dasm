@@ -20,6 +20,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "Emulators/ExpressionFunctions.hh"
 #include "Emulators/M68KEmulator.hh"
 #include "Emulators/MCS6502Emulator.hh"
 #include "Emulators/PPC32Emulator.hh"
@@ -53,6 +54,13 @@ If output_filename is not given or is '-', writes to stdout.\n\
 If no input type options are given, m68kdasm will figure out the executable\n\
 type from the input data. If the input data is raw code, you must give one of\n\
 the --68k, --ppc32, --x86, --sh4, or --6502 options.\n\
+\n\
+Information options:\n\
+  --help\n\
+      You're reading it now.\n\
+  --expr-help\n\
+      Show documentation for the functions available in value expressions in\n\
+      the assemblers.\n\
 \n\
 Input type options:\n\
   --68k\n\
@@ -170,6 +178,9 @@ int main(int argc, char** argv) {
     if (argv[x][0] == '-' && argv[x][1] != '\0') {
       if (!strcmp(argv[x], "--help")) {
         print_usage();
+        return 0;
+      } else if (!strcmp(argv[x], "--expr-help")) {
+        ResourceDASM::Expression::FunctionDefinition::print_usage(stdout);
         return 0;
       } else if (!strcmp(argv[x], "--68k")) {
         behavior = Behavior::DISASSEMBLE_M68K;
