@@ -3855,8 +3855,11 @@ void SH4Emulator::Assembler::assemble(
       } else if (line.ends_with(":")) {
         line.pop_back();
         phosg::strip_trailing_whitespace(line);
+        if (!EmulatorBase::is_valid_label_name(line)) {
+          throw std::runtime_error(std::format("Invalid label name: {}", line));
+        }
         if (!label_offsets.emplace(line, stream_offset).second) {
-          throw std::runtime_error(std::format("duplicate label: {}", line));
+          throw std::runtime_error(std::format("Duplicate label: {}", line));
         }
 
       } else {
@@ -3886,6 +3889,9 @@ void SH4Emulator::Assembler::assemble(
               throw std::runtime_error("incorrect argument count in .label directive");
             }
             const auto& name_arg = arg_tokens[0];
+            if (!EmulatorBase::is_valid_label_name(name_arg)) {
+              throw std::runtime_error("Invalid label name: " + name_arg);
+            }
             auto expr = Expression::Node::parse(arg_tokens[1]);
             this->static_label_addresses.emplace(name_arg, this->evaluate_expr(*expr).as_int());
             continue;

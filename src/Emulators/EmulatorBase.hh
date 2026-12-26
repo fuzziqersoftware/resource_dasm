@@ -214,6 +214,19 @@ protected:
   bool log_memory_access = false;
   std::vector<MemoryAccess> memory_access_log;
 
+  static bool is_valid_label_name(std::string_view name) {
+    // Label names must match [a-zA-Z0-9_:]+
+    if (name.empty()) {
+      return false;
+    }
+    for (char ch : name) {
+      if (!isalnum(ch) && (ch != '_') && (ch != ':')) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   static std::string format_label(uint32_t pc, uint32_t target_addr, const LabelRefs& refs) {
     std::string comment_str;
     if (target_addr != pc) {

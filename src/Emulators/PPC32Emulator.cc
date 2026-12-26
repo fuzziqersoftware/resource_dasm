@@ -6716,11 +6716,14 @@ void PPC32Emulator::Assembler::assemble(
       if (line.ends_with(":")) {
         line.pop_back();
         phosg::strip_trailing_whitespace(line);
+        if (!EmulatorBase::is_valid_label_name(line)) {
+          throw std::runtime_error("Invalid label name: " + line);
+        }
         if (!this->label_offsets.emplace(line, stream_offset).second) {
-          throw std::runtime_error("duplicate label: " + line);
+          throw std::runtime_error("Duplicate label: " + line);
         }
         if (!this->label_addresses.emplace(line, si_address).second) {
-          throw std::runtime_error("duplicate label: " + line);
+          throw std::runtime_error("Duplicate label: " + line);
         }
         continue;
       }
@@ -6775,6 +6778,9 @@ void PPC32Emulator::Assembler::assemble(
         const auto* lookup_node = dynamic_cast<const Expression::EnvLookupNode*>(name_arg.value_expr.get());
         if (!lookup_node) {
           throw std::runtime_error("invalid name in .label directive");
+        }
+        if (!EmulatorBase::is_valid_label_name(lookup_node->name)) {
+          throw std::runtime_error("Invalid label name: " + lookup_node->name);
         }
         const auto& value_arg = args.at(1);
         if (value_arg.type != ArgType::IMMEDIATE) {

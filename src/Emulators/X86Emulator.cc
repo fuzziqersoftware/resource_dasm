@@ -5418,7 +5418,11 @@ AssembleResult X86Emulator::Assembler::assemble(
       continue;
     }
     if (line.ends_with(":")) {
-      current_line_labels.emplace(line.substr(0, line.size() - 1));
+      std::string label_name = line.substr(0, line.size() - 1);
+      if (!EmulatorBase::is_valid_label_name(label_name)) {
+        throw std::runtime_error(std::format("Invalid label name: {}", label_name));
+      }
+      current_line_labels.emplace(std::move(label_name));
       continue;
     }
 
@@ -5508,6 +5512,9 @@ AssembleResult X86Emulator::Assembler::assemble(
         const auto* lookup_node = dynamic_cast<const Expression::EnvLookupNode*>(name_arg.int_value_expr.get());
         if (!lookup_node) {
           throw std::runtime_error("Invalid name in .label directive");
+        }
+        if (!EmulatorBase::is_valid_label_name(lookup_node->name)) {
+          throw std::runtime_error("Invalid label name: " + lookup_node->name);
         }
         const auto& value_arg = si.args[1];
         if (value_arg.type != Argument::Type::IMMEDIATE) {
