@@ -50,7 +50,7 @@ The tools in this project are:
 
 * Install required dependencies:
   * Install zlib, if you somehow don't have it already. (macOS and most Linuxes come with it preinstalled, but some Linuxes like Raspbian may not. If your Linux doesn't have it, you can `apt-get install zlib1g-dev`.)
-  * Install CMake.
+  * Install CMake 3.22 or later and a compiler and standard library with C++23 support. Both phosg and resource_dasm require C++23.
   * Build and install phosg (https://github.com/fuzziqersoftware/phosg).
 * Install optional dependencies:
   * Install Netpbm (http://netpbm.sourceforge.net/). This is only needed for converting PICT resources that resource_dasm can't decode by itself - if you don't care about PICTs, you can skip this step. Also, this is a runtime dependency only; you can install it later if you find that you need it, and you won't have to rebuild resource_dasm.
