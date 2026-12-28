@@ -57,6 +57,7 @@ The tools in this project are:
   * Install SDL3. This is only needed for modsynth and smssynth to be able to play songs; without SDL, they will still build and can still generate WAV files.
 * Run `cmake .`, then `make`.
 * If you're building another project that depends on resource_dasm, run `sudo make install`.
+* If you want Linux executables that you can copy to other machines, run `./build_linux_release.sh` instead of all of the above. It downloads and builds phosg, builds statically-linked executables, and puts them in release-linux-\<arch\>.zip. It requires git, CMake, a C++23 compiler, and static zlib (on Debian and Ubuntu, `apt-get install git cmake make g++ zlib1g-dev`). SDL is not used, so smssynth and modsynth can generate WAV files but can't play audio.
 
 This project should build properly on sufficiently recent versions of macOS and Linux.
 
