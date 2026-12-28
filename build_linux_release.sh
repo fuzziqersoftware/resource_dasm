@@ -4,8 +4,9 @@
 # project. The executables are statically linked, so they don't depend on the
 # libraries (or the versions of them) installed on the machine they run on.
 #
-# This requires git, CMake, make, a C++23 compiler, and the static versions of
-# the C, C++, and zlib libraries. On Debian and Ubuntu, this is sufficient:
+# This requires git, CMake, make, GCC 13 or later, and the static versions of the
+# C, C++, and zlib libraries.
+# On Ubuntu 24.04, Debian 13, and later versions of both, this is sufficient:
 #   apt-get install git cmake make g++ zlib1g-dev
 #
 # phosg is downloaded and built automatically, and nothing is installed outside
@@ -15,15 +16,21 @@
 set -e
 
 if [ -n "$PHOSG_DIR" ]; then
-  PHOSG_DIR="$(cd "$PHOSG_DIR" && pwd)"
+  PHOSG_DIR="$(cd "$PHOSG_DIR" && pwd -P)"
 fi
 
 cd "$(dirname "$0")"
 
-ROOT_DIR="$(pwd)"
-WORK_DIR="$ROOT_DIR/build-linux-release"
+WORK_DIR="$(pwd -P)/build-linux-release"
 RELEASE_NAME="release-linux-$(uname -m)"
 JOBS="${JOBS:-$(nproc)}"
+
+case "$PHOSG_DIR/" in
+  "$WORK_DIR"/*)
+    echo "PHOSG_DIR must not be inside $WORK_DIR, since this script deletes that directory" >&2
+    exit 1
+    ;;
+esac
 
 rm -rf "$WORK_DIR" "$RELEASE_NAME" "$RELEASE_NAME.zip"
 mkdir "$WORK_DIR"
