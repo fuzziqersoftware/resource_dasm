@@ -44,6 +44,10 @@ smssynth
 test_trap_info
 vrfsdump
 
+# Products of build_linux_release.sh
+build-linux-release
+release-linux-*
+
 # CMake files
 CMakeCache.txt
 CMakeFiles
