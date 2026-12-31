@@ -68,6 +68,7 @@ resource_dasm is a disassembler for classic Mac OS resource forks. It extracts r
 
 * Export all resources from a specific file and convert them to modern formats (output is written to the \<filename\>.out directory by default): `./resource_dasm files/Tesserae`
 * Export all resources from all files in a folder, writing the output files into a parallel folder structure in the current directory: `./resource_dasm "files/Apeiron ƒ/" ./apeiron.out`
+* Group exported resources by type, then by source file: `./resource_dasm "files/Apeiron ƒ/" ./apeiron.out --filename-format=t1dirs`. For example, a `snd` resource from `Folder1/FileA` goes under `apeiron.out/snd/Folder1/FileA/`. Use `--filename-format=tdirs` to keep the source hierarchy first (`apeiron.out/Folder1/FileA/snd/`).
 * Export a specific resource from a specific file, in both modern and original formats: `./resource_dasm "files/MacSki 1.7/MacSki Sounds" ./macski.out --target-type=snd --target-id=1023 --save-raw=yes`
 * Export a PowerPC application's resources and disassemble its code: `./resource_dasm "files/Adventures of Billy" ./billy.out && ./m68kdasm "files/Adventures of Billy" ./billy.out/dasm.txt`
 * Export all resources from a Mohawk archive: `./resource_dasm files/Riven/Data/a_Data.MHK ./riven_data_a.out --index-format=mohawk`
